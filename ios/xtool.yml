@@ -1,0 +1,8 @@
+version: 1
+bundleID: com.viliesov.lightflow
+product: LightFlow
+iconPath: Resources/AppIcon.png
+infoPath: App-Info.plist
+extensions:
+  - product: LightFlowWidgets
+    infoPath: Widget-Info.plist
