@@ -1,0 +1,35 @@
+name: iOS unsigned build
+on:
+  push:
+    branches: [ios/native-lightflow]
+    paths: ['ios/**', '.github/workflows/ios-build.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the Kyiv overnight timeline
+        working-directory: ios
+        run: |
+          swiftc Sources/ScheduleCore/Schedule.swift Checks/main.swift -o "$RUNNER_TEMP/lightflow-check"
+          "$RUNNER_TEMP/lightflow-check"
+      - name: Build app and verify embedded WidgetKit extension
+        working-directory: ios
+        run: |
+          xcrun --sdk iphoneos --show-sdk-path
+          curl --fail --silent --show-error --location https://github.com/xtool-org/xtool/releases/download/1.24.0/xtool.app.zip --output "$RUNNER_TEMP/xtool.app.zip"
+          echo "a56e98d69dea02a97a17e609f0ae8771c57ffaab23f1d62513fd9ada222026b3  $RUNNER_TEMP/xtool.app.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/xtool.app.zip" "$RUNNER_TEMP/xtool"
+          XTL_CLI=1 "$RUNNER_TEMP/xtool/xtool.app/Contents/MacOS/xtool" dev build
+          app=xtool/LightFlow.app
+          extension="$app/PlugIns/LightFlowWidgets.appex"
+          test -x "$app/LightFlow"
+          test -x "$extension/LightFlowWidgets"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$extension/Info.plist")" = com.apple.widgetkit-extension

@@ -21,14 +21,12 @@ private struct Provider: TimelineProvider {
         Task {
             let now = Date()
             let tomorrow = Schedule.kyiv.date(byAdding: .day, value: 1, to: now)!
-            let midnight = Schedule.kyiv.startOfDay(for: tomorrow)
             async let currentResult = try? Schedule.fetch(for: now)
             async let nextResult = try? Schedule.fetch(for: tomorrow)
             let (current, following) = await (currentResult, nextResult)
-            var entries = [Entry(date: now, schedule: current, following: following)]
-            let boundaries = (current?.boundaries(on: now) ?? []).filter { $0 > now && $0 < midnight }
-            entries += boundaries.map { Entry(date: $0, schedule: current, following: following) }
-            entries.append(Entry(date: midnight, schedule: following))
+            let entries = Schedule.timeline(from: now, today: current, tomorrow: following).map {
+                Entry(date: $0.date, schedule: $0.schedule, following: $0.following)
+            }
             // iOS вирішує, коли фактично дозволити наступний запит.
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
         }

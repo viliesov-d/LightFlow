@@ -70,12 +70,28 @@ public struct Schedule: Decodable, Sendable {
         return nil
     }
 
-    public func boundaries(on day: Date) -> [Date] {
+    private func boundaries(on day: Date) -> [Date] {
         guard date == Self.day(day) else { return [] }
         return (periods ?? []).compactMap {
             let minute = Self.minute($0.start)
             let start = Self.kyiv.startOfDay(for: day)
             return Self.kyiv.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: start)
+        }
+    }
+
+    public static func timeline(from now: Date, today: Schedule?, tomorrow: Schedule?)
+        -> [(date: Date, schedule: Schedule?, following: Schedule?)] {
+        let midnight = kyiv.startOfDay(for: kyiv.date(byAdding: .day, value: 1, to: now)!)
+        var dates = [now, midnight]
+        dates += (today?.boundaries(on: now) ?? []).filter { $0 > now && $0 < midnight }
+        if let tomorrow, tomorrow.date == day(midnight) {
+            dates += tomorrow.boundaries(on: midnight).filter { $0 > midnight }
+            // Після останнього відомого дня не показуємо старий статус.
+            dates.append(kyiv.date(byAdding: .day, value: 1, to: midnight)!)
+        }
+        return dates.sorted().map { date in
+            if date < midnight { return (date, today, tomorrow) }
+            return (date, tomorrow?.date == day(date) ? tomorrow : nil, nil)
         }
     }
 
