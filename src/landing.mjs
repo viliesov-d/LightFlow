@@ -1,4 +1,5 @@
 /** LightFlow online homepage with grouped electricity intervals. */
+import { settlements } from './settlements.mjs';
 const HTML = String.raw`<!doctype html>
 <html lang="uk">
 <head>
@@ -82,6 +83,8 @@ const HTML = String.raw`<!doctype html>
     @media(prefers-reduced-motion:no-preference){button{transition:background .2s}button:hover{background:#3b5471}}
     .queue-control { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; margin-top:10px; }
   .queue-control select { color:inherit; background:transparent; border:1px solid currentColor; border-radius:9px; padding:6px 10px; font:inherit; }
+  .queue-control input, .queue-control #settlement-select { max-width:100%; min-width:0; color:inherit; background:transparent; border:1px solid currentColor; border-radius:9px; padding:8px; font:inherit; }
+  .settlement-controls { display:grid; gap:6px; margin-top:10px; }
   .queue-control option { color:#111; background:#fff; }
   .queue-control a { color:inherit; text-decoration:underline; }
 </style>
@@ -93,6 +96,7 @@ const HTML = String.raw`<!doctype html>
     <div>
       <h1>LightFlow</h1>
       <div class="subtitle" id="queue-subtitle">Черкаська область · черга 1.1</div>
+      <div class="settlement-controls queue-control"><label for="settlement-search">Населений пункт</label><input id="settlement-search" type="search" placeholder="Пошук міста, села або селища" autocomplete="off"><select id="settlement-select" aria-label="Населений пункт"></select><span class="meta">Підчергу потрібно визначити за адресою на сайті обленерго.</span></div>
       <div class="queue-control"><label for="queue-select">Підчерга</label> <select id="queue-select"><option value="1.1">1.1</option><option value="1.2">1.2</option><option value="2.1">2.1</option><option value="2.2">2.2</option><option value="3.1">3.1</option><option value="3.2">3.2</option><option value="4.1">4.1</option><option value="4.2">4.2</option><option value="5.1">5.1</option><option value="5.2">5.2</option><option value="6.1">6.1</option><option value="6.2">6.2</option></select> <a href="https://www.cherkasyoblenergo.com/off" target="_blank" rel="noopener noreferrer">Знайти свою чергу за адресою</a></div>
     </div>
   </header>
@@ -331,6 +335,28 @@ const HTML = String.raw`<!doctype html>
     el('empty').hidden=true;
   }
 
+  const settlements=${JSON.stringify(settlements).replace(/</g,'\\u003c')};
+  const normalize=value=>String(value).toLocaleLowerCase('uk').replace(/[’']/g,'').trim();
+  let settlementId='';
+  try {settlementId=localStorage.getItem('lightflow.settlement')||'';} catch {}
+  if(!settlements.some(s=>s.id===settlementId))settlementId='';
+  const labelFor=s=>s.type+' '+s.name+' · '+s.community+' громада · '+s.district+' район';
+  function fillSettlements(){
+    const search=normalize(el('settlement-search').value);
+    const select=el('settlement-select');
+    select.replaceChildren(new Option('Оберіть населений пункт',''));
+    const matches=settlements.filter(s=>normalize(labelFor(s)).includes(search))
+      .sort((a,b)=>a.name.localeCompare(b.name,'uk')||a.community.localeCompare(b.community,'uk'));
+    for(const item of matches)select.add(new Option(labelFor(item),item.id));
+    select.value=matches.some(s=>s.id===settlementId)?settlementId:'';
+  }
+  fillSettlements();
+  el('settlement-search').addEventListener('input',fillSettlements);
+  el('settlement-select').addEventListener('change',()=>{
+    settlementId=el('settlement-select').value;
+    try {localStorage.setItem('lightflow.settlement',settlementId);} catch {}
+    updateQueueLabel();
+  });
   const validQueues=Array.from({length:12},(_,i)=>String(Math.floor(i/2)+1)+'.'+String(i%2+1));
   const requestedQueue=new URLSearchParams(location.search).get('queue');
   let savedQueue=null;
@@ -338,7 +364,8 @@ const HTML = String.raw`<!doctype html>
   let selectedQueue=validQueues.includes(requestedQueue)?requestedQueue:validQueues.includes(savedQueue)?savedQueue:'1.1';
   function updateQueueLabel(){
     el('queue-select').value=selectedQueue;
-    el('queue-subtitle').textContent='Черкаська область · черга '+selectedQueue;
+    const settlement=settlements.find(s=>s.id===settlementId);
+    el('queue-subtitle').textContent=(settlement?settlement.name:'Черкаська область')+' · черга '+selectedQueue;
     el('dial-queue').textContent=selectedQueue;
   }
   updateQueueLabel();
