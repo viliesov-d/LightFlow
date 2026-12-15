@@ -36,7 +36,7 @@ test('compact dial scales labels to 2x2 while preserving all 24 colored interval
   assert.match(art,/hour % 3 == 0/);
   assert.match(art,/if\(compact\) \{/);
   assert.match(art,/DateTimeFormatter\.ofPattern\("d MMM",Locale\("uk"\)\)/);
-  assert.match(art,/write\(c,"1\.1",cx,cy\+side\*\.014f,side\*\.145f/);
+  assert.match(art,/write\(c,data\?\.queue \?: "\?",cx,cy\+side\*\.014f,side\*\.145f/);
   assert.match(art,/write\(c,shortStatus,cx,cy\+side\*\.106f/);
   assert.match(art,/write\(c,"за графіком",cx,cy\+side\*\.152f/);
   assert.match(art,/shortStatus=when\(current\?\.off\)/);
@@ -62,11 +62,21 @@ test('transparent art, regular refresh and best-effort clock updates are unchang
   assert.match(controller,/setAndAllowWhileIdle\(/);
   assert.match(controller,/setViewVisibility\(config\.artwork, View\.INVISIBLE\)/);
   assert.match(controller,/setViewVisibility\(config\.artwork, View\.VISIBLE\)/);
-  assert.doesNotMatch(controller,/SharedPreferences|FileManager|DataStore|SQLiteDatabase/);
+  assert.doesNotMatch(controller,/FileManager|DataStore|SQLiteDatabase/);
 });
 
 test('new installation version',()=>{
   const gradle=readFileSync('widgets/android/app/build.gradle.kts','utf8');
   assert.match(gradle,/versionName = "0\.5\.2"/);
   assert.match(gradle,/versionCode = 10/);
+});
+
+
+test('Android settings persist only the selected queue and validate matching API data',()=>{
+  assert.match(controller,/getSharedPreferences\("lightflow_settings"/);
+  assert.match(controller,/putString\("queue", queue\)/);
+  assert.match(controller,/data\.optString\("queue"\) != expectedQueue/);
+  assert.match(controller,/URL\(API \+ "\?queue=" \+ queue\)/);
+  assert.match(controller,/class OpenSiteActivity : Activity/);
+  assert.match(controller,/setSingleChoiceItems/);
 });
