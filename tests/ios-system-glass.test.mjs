@@ -22,7 +22,7 @@ test('foreground-only artwork does not paint fake glass, wallpaper, rounded bord
   assert.match(source,/function dialArt\(data, now, compact\)/);
   assert.match(source,/bulbIcon\(dc,/);
   assert.match(source,/circularBand\(dc,cx,cy,0,1440/);
-  assert.match(source,/centered\(dc,"1\.1"/);
+  assert.match(source,/centered\(dc,selectedQueue \|\| "\?"/);
   assert.match(source,/for \(let hour = 0; hour < 24; hour\+\+\)/);
   assert.doesNotMatch(source,/new Color\("#12243A",\s*0\.85\)/);
   assert.doesNotMatch(source,/circle\(dc,\s*180,\s*130,\s*79/);
