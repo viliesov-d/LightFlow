@@ -12,6 +12,7 @@ import {
 } from './cherkasy.mjs';
 
 const REGION = 'cherkasy';
+export const QUEUES = Object.freeze(Array.from({length:12}, (_, i) => `${Math.floor(i/2)+1}.${i%2+1}`));
 const MONITOR_KEY = 'monitor:cherkasy:1.1';
 const MONITOR_INTERVAL_MS = 20 * 60 * 1000;
 const FRESH_FOR_MS = 20 * 60 * 1000;
@@ -41,14 +42,14 @@ const minutesOf = time => {
   return minuteOf(time, {allowEndOfDay: true});
 };
 
-export function viewSchedule(record, date, at = new Date()) {
+export function viewSchedule(record, date, at = new Date(), queue = QUEUE) {
   const baseline = {
-    region: REGION, queue: QUEUE, date, timezone: 'Europe/Kyiv',
+    region: REGION, queue, date, timezone: 'Europe/Kyiv',
     kind: 'unknown', state: 'unknown', sourceUrl: null, periods: null,
     checkedAt: null, publishedAtLocal: null, sourceKind: null, outages: null,
     nextChangeLocal: null, reason: 'not_checked'
   };
-  if (!record || record.date !== date) return baseline;
+  if (!record || record.date !== date || (record.queue && record.queue !== queue)) return baseline;
 
   const checkedMs = Date.parse(record.checkedAt);
   const ageMs = at.getTime() - checkedMs;
@@ -122,84 +123,93 @@ export async function syncSchedules(env,{at=new Date(),fetcher=fetch}={}) {
     mediaError=error;
     console.error('LightFlow media index unavailable:',String(error));
   }
+  // Fetch upstream HTML only once; store all queues in one daily KV value.
+  // Keep the legacy 1.1 record at the top level for existing clients.
   let telegramRequest=null;
-  async function telegramPosts(){
+  async function telegramPosts(queue){
     if(!telegramRequest){
-      telegramRequest=fetchText(fetcher,OFFICIAL_TELEGRAM)
-        .then(html=>parseTelegramChannel(html,{at}))
-        .catch(error=>{
-          console.error('LightFlow official Telegram fallback unavailable:',String(error));
-          return [];
-        });
+      telegramRequest=fetchText(fetcher,OFFICIAL_TELEGRAM).catch(error=>{
+        console.error('LightFlow official Telegram fallback unavailable:',String(error));
+        return '';
+      });
     }
-    return telegramRequest;
+    return parseTelegramChannel(await telegramRequest,{at,queue});
   }
   const dates=[kyivClock(at).date,tomorrowOf(kyivClock(at).date)];
   const report=[];
   for(const date of dates){
     const key=keyFor(date);
-    const previous=await env.SCHEDULES.get(key,'json');
+    const stored=await env.SCHEDULES.get(key,'json');
+    const {byQueue: oldQueues, ...legacy}=stored??{};
     const latest=newestPublicationForDate(index,date);
     const checkedAt=at.toISOString();
-    let mediaSchedule=null, articleError=null;
+    let html=null;
     if(latest){
-      try{
-        mediaSchedule=parseArticle(await fetchText(fetcher,latest.url),latest,QUEUE);
-        mediaSchedule.sourceKind='official_media';
-      }catch(error){
-        articleError=error;
-        console.error('LightFlow official article invalid:',latest.url,String(error));
+      try{html=await fetchText(fetcher,latest.url);}
+      catch(error){console.error('LightFlow official article unavailable:',latest.url,String(error));}
+    }
+    const records={};
+    let changedAny=false, shouldWrite=false;
+    for(const queue of QUEUES){
+      const previous=oldQueues?.[queue]??(queue===QUEUE&&stored?legacy:null);
+      let selected=null, origin='media';
+      if(html!==null){
+        try{
+          selected=parseArticle(html,latest,queue);
+          selected.sourceKind='official_media';
+        }catch(error){
+          if(queue===QUEUE)console.error('LightFlow official article invalid:',latest.url,String(error));
+        }
+      }
+      if(!selected){
+        const alternate=newestTelegramForDate(await telegramPosts(queue),date);
+        if(alternate && (!latest || alternate.publishedAtLocal>=latest.publishedAt)){
+          selected=alternate;origin='telegram';
+        }
+      }
+      let record, outcome, reason;
+      if(selected){
+        const changed=previous?.kind!=='schedule' || previous?.sourceUrl!==selected.sourceUrl ||
+          JSON.stringify(previous?.outages)!==JSON.stringify(selected.outages);
+        record={...selected,kind:'schedule',
+          revision:Math.max(1,(previous?.revision??0)+(changed?1:0)),checkedAt};
+        changedAny ||= changed;
+        outcome=origin==='telegram'?'verified_telegram':'verified';
+      }else if(latest && (html!==null || previous?.sourceUrl!==latest.url || previous?.publishedAtLocal!==latest.publishedAt)){
+        // An explicit but unreadable/changed revision must never be substituted
+        // with another queue or an older timetable.
+        record={kind:'unknown',region:REGION,queue,date,checkedAt,
+          sourceUrl:latest.url,sourceKind:'official_media',
+          publishedAtLocal:latest.publishedAt,
+          reason:'new_revision_not_verified',revision:previous?.revision??0};
+        outcome='source_error';
+      }else if(previous?.kind==='schedule'){
+        record=previous;
+        outcome='retained_previous_until_stale';
+      }else{
+        reason=mediaError?'source_unavailable':
+          latest?'source_error':'not_found_in_recent_publications';
+        record={kind:'unknown',reason,region:REGION,queue,date,checkedAt};
+        outcome=reason==='not_found_in_recent_publications'?'not_found':'source_error';
+      }
+      records[queue]=record;
+      shouldWrite ||= record!==previous;
+      if(queue===QUEUE){
+        report.push({date,outcome,
+          ...(selected?{revision:record.revision}:{}),
+          ...(mediaError && reason==='source_unavailable'?{reason:classifySyncError(mediaError)}:{})});
       }
     }
-    // A publication that is present and parseable remains the preferred source.
-    // We never treat an absent media-index entry as proof that the day is outage-free.
-    let selected=mediaSchedule,origin='media';
-    if(!selected){
-      const messages=await telegramPosts();
-      const alternate=newestTelegramForDate(messages,date);
-      // If the site references a newer (but unparseable) revision, don't show
-      // an older Telegram schedule as if it superseded that revision.
-      if(alternate && (!latest || alternate.publishedAtLocal>=latest.publishedAt)){
-        selected=alternate;origin='telegram';
+    if(shouldWrite){
+      const aggregate={...records[QUEUE],byQueue:records};
+      await env.SCHEDULES.put(key,JSON.stringify(aggregate),{expirationTtl:604800});
+      if(changedAny){
+        // One version snapshot per date, not twelve separate writes.
+        const published=Object.values(records).filter(r=>r.kind==='schedule')
+          .map(r=>r.publishedAtLocal).sort().at(-1);
+        const historyKey='version:'+REGION+':'+QUEUE+':'+date+':'+encodeURIComponent(published);
+        await env.SCHEDULES.put(historyKey,JSON.stringify(aggregate),{expirationTtl:2592000});
       }
-    }
-    if(selected){
-      const changed=previous?.sourceUrl!==selected.sourceUrl ||
-        JSON.stringify(previous?.outages)!==JSON.stringify(selected.outages);
-      const revision=(previous?.revision??0)+(changed?1:0);
-      const record={...selected,kind:'schedule',revision:Math.max(1,revision),checkedAt};
-      await env.SCHEDULES.put(key,JSON.stringify(record),{expirationTtl:604800});
-      if(changed){
-        const historyKey='version:'+REGION+':'+QUEUE+':'+date+':'+
-          encodeURIComponent(selected.publishedAtLocal);
-        await env.SCHEDULES.put(historyKey,JSON.stringify(record),{expirationTtl:2592000});
-      }
-      report.push({date,outcome:origin==='telegram'?'verified_telegram':'verified',revision:record.revision});
-      continue;
-    }
-
-    const newRevisionUnverified=latest && articleError &&
-      previous?.sourceUrl!==latest.url;
-    if(newRevisionUnverified){
-      await env.SCHEDULES.put(key,JSON.stringify({
-        kind:'unknown',region:REGION,queue:QUEUE,date,checkedAt,
-        sourceUrl:latest.url,sourceKind:'official_media',
-        publishedAtLocal:latest.publishedAt,
-        reason:'new_revision_not_verified',revision:previous?.revision??0
-      }),{expirationTtl:604800});
-      report.push({date,outcome:'source_error'});
-    }else if(previous?.kind==='schedule'){
-      // Keep the old record for historical continuity but DO NOT update checkedAt:
-      // viewSchedule automatically makes it unknown after 20 minutes.
-      report.push({date,outcome:'retained_previous_until_stale'});
-    }else{
-      const reason=mediaError?'source_unavailable':
-        articleError?'source_error':'not_found_in_recent_publications';
-      await env.SCHEDULES.put(key,JSON.stringify({
-        kind:'unknown',reason,region:REGION,queue:QUEUE,date,checkedAt
-      }),{expirationTtl:604800});
-      report.push({date,outcome:reason==='not_found_in_recent_publications'?'not_found':'source_error',
-        ...(mediaError?{reason:classifySyncError(mediaError)}:{})});
     }
   }
   return report;
@@ -282,6 +292,8 @@ export function createWorker({now = () => new Date(), fetcher = fetch} = {}) {
 
       if (!env?.SCHEDULES) return jsonResponse({error: 'storage_not_configured'}, 503);
 
+      const queue = url.searchParams.get('queue') ?? QUEUE;
+      if (!QUEUES.includes(queue)) return jsonResponse({error:'invalid_queue', allowed:QUEUES}, 400);
       const today = kyivClock(at).date;
       const date = url.searchParams.get('date') ?? today;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -292,8 +304,9 @@ export function createWorker({now = () => new Date(), fetcher = fetch} = {}) {
       }
 
       try {
-        const record = await env.SCHEDULES.get(keyFor(date), 'json');
-        return jsonResponse(viewSchedule(record, date, at));
+        const stored = await env.SCHEDULES.get(keyFor(date), 'json');
+        const record = stored?.byQueue?.[queue] ?? (queue === QUEUE ? stored : null);
+        return jsonResponse(viewSchedule(record, date, at, queue));
       } catch (error) {
         console.error('LightFlow KV read failed', String(error));
         return jsonResponse({error: 'storage_unavailable'}, 503);
