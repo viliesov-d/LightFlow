@@ -186,6 +186,7 @@ const HTML = String.raw`<!doctype html>
 
   function clearUnknown(message) {
     activeSchedule=null;
+    el('day').textContent='';
     el('status-card').className='status';
     el('status-icon').textContent='?';
     el('status').textContent='Статус невідомий';
