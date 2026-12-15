@@ -10,8 +10,8 @@ const HTML = String.raw`<!doctype html>
   <meta name="apple-mobile-web-app-title" content="LightFlow">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області, черга 1.1.">
-  <title>LightFlow — години відключень 1.1</title>
+  <meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області.">
+  <title>LightFlow — години відключень</title>
   <style>
     :root { color-scheme:dark; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#0c1422; color:#f5f7ff; }
     * { box-sizing:border-box; }
@@ -80,7 +80,11 @@ const HTML = String.raw`<!doctype html>
       body {padding-inline:11px}.panel {padding:14px}.outage-time {font-size:16px}
     }
     @media(prefers-reduced-motion:no-preference){button{transition:background .2s}button:hover{background:#3b5471}}
-  </style>
+    .queue-control { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; margin-top:10px; }
+  .queue-control select { color:inherit; background:transparent; border:1px solid currentColor; border-radius:9px; padding:6px 10px; font:inherit; }
+  .queue-control option { color:#111; background:#fff; }
+  .queue-control a { color:inherit; text-decoration:underline; }
+</style>
 </head>
 <body>
 <main>
@@ -88,7 +92,8 @@ const HTML = String.raw`<!doctype html>
     <div class="app-icon" aria-hidden="true">⚡</div>
     <div>
       <h1>LightFlow</h1>
-      <div class="subtitle">Черкаська область · черга 1.1</div>
+      <div class="subtitle" id="queue-subtitle">Черкаська область · черга 1.1</div>
+      <div class="queue-control"><label for="queue-select">Підчерга</label> <select id="queue-select"><option value="1.1">1.1</option><option value="1.2">1.2</option><option value="2.1">2.1</option><option value="2.2">2.2</option><option value="3.1">3.1</option><option value="3.2">3.2</option><option value="4.1">4.1</option><option value="4.2">4.2</option><option value="5.1">5.1</option><option value="5.2">5.2</option><option value="6.1">6.1</option><option value="6.2">6.2</option></select> <a href="https://www.cherkasyoblenergo.com/off" target="_blank" rel="noopener noreferrer">Знайти свою чергу за адресою</a></div>
     </div>
   </header>
 
@@ -326,23 +331,50 @@ const HTML = String.raw`<!doctype html>
     el('empty').hidden=true;
   }
 
+  const validQueues=Array.from({length:12},(_,i)=>String(Math.floor(i/2)+1)+'.'+String(i%2+1));
+  const requestedQueue=new URLSearchParams(location.search).get('queue');
+  let savedQueue=null;
+  try {savedQueue=localStorage.getItem('lightflow.queue');} catch {}
+  let selectedQueue=validQueues.includes(requestedQueue)?requestedQueue:validQueues.includes(savedQueue)?savedQueue:'1.1';
+  function updateQueueLabel(){
+    el('queue-select').value=selectedQueue;
+    el('queue-subtitle').textContent='Черкаська область · черга '+selectedQueue;
+    el('dial-queue').textContent=selectedQueue;
+  }
+  updateQueueLabel();
+  el('queue-select').addEventListener('change',()=>{
+    selectedQueue=el('queue-select').value;
+    try {localStorage.setItem('lightflow.queue',selectedQueue);} catch {}
+    const url=new URL(location.href);
+    url.searchParams.set('queue',selectedQueue);
+    try {history.replaceState(null,'',url);} catch {}
+    updateQueueLabel();
+    clearUnknown('Завантажуємо графік вибраної підчерги.');
+    load();
+  });
   let busy=false;
   async function load() {
     if(busy)return;
     busy=true;el('reload').disabled=true;
+    const requestQueue=selectedQueue;
     try {
-      const response=await fetch('/api/v1/schedule',{cache:'no-store'});
+      const response=requestQueue==='1.1'
+        ? await fetch('/api/v1/schedule',{cache:'no-store'})
+        : await fetch('/api/v1/schedule?queue='+encodeURIComponent(requestQueue),{cache:'no-store'});
       if(!response.ok)throw Error('Сервер недоступний');
       const data=await response.json();
+      if(requestQueue!==selectedQueue)return;
+      if(data.queue!==requestQueue){clearUnknown('Сервер повернув іншу підчергу.');return;}
       if(!validate(data)) {
         clearUnknown(data.reason==='stale'
           ? 'Графік застарів. Чекаємо підтвердження з офіційного джерела.'
           : 'Немає перевіреного графіка для цієї дати.');
       } else show(data);
     } catch {
-      clearUnknown('Не вдалося завантажити графік. Перевірте підключення до інтернету.');
+      if(requestQueue===selectedQueue)clearUnknown('Не вдалося завантажити графік. Перевірте підключення до інтернету.');
     } finally {
       busy=false;el('reload').disabled=false;
+      if(requestQueue!==selectedQueue)load();
     }
   }
   setInterval(updateDialClock,1000);
