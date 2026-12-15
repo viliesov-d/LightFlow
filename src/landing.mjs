@@ -1,4 +1,7 @@
 /** LightFlow online homepage with grouped electricity intervals. */
+import { settlements } from './settlements.mjs';
+import addressDirectory from './address-directory.json' with {type:'json'};
+import { pickerStyles, pickerMarkup, pickerScript } from './location-picker.mjs';
 const HTML = String.raw`<!doctype html>
 <html lang="uk">
 <head>
@@ -10,8 +13,8 @@ const HTML = String.raw`<!doctype html>
   <meta name="apple-mobile-web-app-title" content="LightFlow">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області, черга 1.1.">
-  <title>LightFlow — години відключень 1.1</title>
+  <meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області.">
+  <title>LightFlow — години відключень</title>
   <style>
     :root { color-scheme:dark; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#0c1422; color:#f5f7ff; }
     * { box-sizing:border-box; }
@@ -80,7 +83,8 @@ const HTML = String.raw`<!doctype html>
       body {padding-inline:11px}.panel {padding:14px}.outage-time {font-size:16px}
     }
     @media(prefers-reduced-motion:no-preference){button{transition:background .2s}button:hover{background:#3b5471}}
-  </style>
+    ${pickerStyles}
+</style>
 </head>
 <body>
 <main>
@@ -88,11 +92,12 @@ const HTML = String.raw`<!doctype html>
     <div class="app-icon" aria-hidden="true">⚡</div>
     <div>
       <h1>LightFlow</h1>
-      <div class="subtitle">Черкаська область · черга 1.1</div>
+      <div class="subtitle" id="queue-subtitle">Черкаська область · черга 1.1</div>
     </div>
   </header>
+  ${pickerMarkup}
 
-  <section class="panel">
+  <section id="schedule" class="panel">
     <div class="status" id="status-card" role="status" aria-live="polite">
       <span class="status-icon" id="status-icon" aria-hidden="true">○</span>
       <div>
@@ -155,7 +160,8 @@ const HTML = String.raw`<!doctype html>
     </div>
   </section>
   <nav aria-label="Джерела та API">
-    <a href="/api/v1/schedule">Дані API</a>
+    <a id="api-link" href="/api/v1/schedule">Дані API</a>
+    <a href="${addressDirectory.source}" target="_blank" rel="noopener noreferrer">Переліки адрес обленерго</a>
     <a href="/health">Стан сервера</a>
     <a id="source-link" href="https://www.cherkasyoblenergo.com/media" rel="noopener noreferrer">Офіційне джерело</a>
   </nav>
@@ -177,6 +183,9 @@ const HTML = String.raw`<!doctype html>
 
   function clearUnknown(message) {
     activeSchedule=null;
+    el('day').textContent='';
+    el('source-link').href='https://www.cherkasyoblenergo.com/media';
+    el('source-link').textContent='Офіційне джерело';
     el('status-card').className='status';
     el('status-icon').textContent='?';
     el('status').textContent='Статус невідомий';
@@ -326,23 +335,32 @@ const HTML = String.raw`<!doctype html>
     el('empty').hidden=true;
   }
 
+  const settlements=${JSON.stringify(settlements).replace(/</g,'\\u003c')};
+  const directory=${JSON.stringify(addressDirectory).replace(/</g,'\\u003c')};
+  ${pickerScript}
   let busy=false;
   async function load() {
-    if(busy)return;
+    if(!selectedQueue || busy)return;
     busy=true;el('reload').disabled=true;
+    const requestQueue=selectedQueue;
     try {
-      const response=await fetch('/api/v1/schedule',{cache:'no-store'});
+      const response=requestQueue==='1.1'
+        ? await fetch('/api/v1/schedule',{cache:'no-store'})
+        : await fetch('/api/v1/schedule?queue='+encodeURIComponent(requestQueue),{cache:'no-store'});
       if(!response.ok)throw Error('Сервер недоступний');
       const data=await response.json();
+      if(requestQueue!==selectedQueue)return;
+      if(data.queue!==requestQueue){clearUnknown('Сервер повернув іншу підчергу.');return;}
       if(!validate(data)) {
         clearUnknown(data.reason==='stale'
           ? 'Графік застарів. Чекаємо підтвердження з офіційного джерела.'
           : 'Немає перевіреного графіка для цієї дати.');
       } else show(data);
     } catch {
-      clearUnknown('Не вдалося завантажити графік. Перевірте підключення до інтернету.');
+      if(requestQueue===selectedQueue)clearUnknown('Не вдалося завантажити графік. Перевірте підключення до інтернету.');
     } finally {
       busy=false;el('reload').disabled=false;
+      if(requestQueue!==selectedQueue)load();
     }
   }
   setInterval(updateDialClock,1000);

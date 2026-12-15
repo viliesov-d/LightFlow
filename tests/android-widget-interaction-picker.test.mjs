@@ -31,7 +31,7 @@ test('two taps on same widget cancel all animation and work before opening site'
   assert.match(source,/setOnClickPendingIntent\(config\.label, refreshIntent\(context, widgetId\)\)/);
   assert.match(source,/setViewVisibility\(config\.artwork, View\.VISIBLE\)/);
   assert.match(source,/setViewVisibility\(config\.loading, View\.GONE\)/);
-  assert.match(source,/Intent\(Intent\.ACTION_VIEW, Uri\.parse\(SITE\)\)/);
+  assert.match(source,/Intent\(Intent\.ACTION_VIEW, Uri\.parse\(QueueSettings\.site\(context\)\)\)/);
   assert.match(source,/PendingIntent\.getActivity\(/);
   assert.match(source,/ActivityOptions\.MODE_BACKGROUND_ACTIVITY_START_ALLOWED/);
   assert.match(source,/launch\.send\(context, 0, null, null, null, null, options\.toBundle\(\)\)/);

@@ -1,6 +1,7 @@
 package com.lightflow.widgets
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.AlarmManager
@@ -50,7 +51,17 @@ private const val ACTION_CLOCK = "com.lightflow.widgets.ACTION_CLOCK_TICK"
 private val KYIV: ZoneId = ZoneId.of("Europe/Kyiv")
 
 internal data class Period(val start: String, val end: String, val off: Boolean)
-internal data class Schedule(val periods: List<Period>, val checkedAt: Instant)
+internal data class Schedule(val periods: List<Period>, val checkedAt: Instant, val queue: String)
+private object QueueSettings {
+    val queues = (1..6).flatMap { listOf("$it.1", "$it.2") }
+    private fun prefs(context: Context) = context.getSharedPreferences("lightflow_settings", Context.MODE_PRIVATE)
+    fun selected(context: Context): String = prefs(context).getString("queue", "1.1").let { if (it in queues) it!! else "1.1" }
+    fun save(context: Context, queue: String) {
+        require(queue in queues)
+        prefs(context).edit().putString("queue", queue).apply()
+    }
+    fun site(context: Context): String = SITE + "?queue=" + selected(context)
+}
 
 internal fun minutes(text: String): Int? {
     if (!Regex("^\\d{2}:\\d{2}$").matches(text)) return null
@@ -60,8 +71,9 @@ internal fun minutes(text: String): Int? {
 }
 
 /** The API must be fresh, date-scoped, and cover 00:00 to 24:00 without gaps. */
-private fun parseSchedule(raw: String): Schedule? {
+private fun parseSchedule(raw: String, expectedQueue: String): Schedule? {
     val data = JSONObject(raw)
+    if (data.optString("queue") != expectedQueue) return null
     if (data.optString("kind") != "schedule") return null
     if (data.optString("state") !in listOf("scheduled_off", "scheduled_on")) return null
     if (data.optString("date") != LocalDate.now(KYIV).toString()) return null
@@ -88,7 +100,7 @@ private fun parseSchedule(raw: String): Schedule? {
         cursor = b
     }
     if (cursor != 1440) return null
-    return Schedule(periods, checked)
+    return Schedule(periods, checked, expectedQueue)
 }
 
 /** Widget taps are delivered directly to our app; they never launch a browser. */
@@ -209,8 +221,9 @@ private object Renderer {
  */
 class RefreshWorker(context: Context, params: WorkerParameters): Worker(context, params) {
     override fun doWork(): Result {
+        val queue = QueueSettings.selected(applicationContext)
         val schedule = try {
-            val connection = (URL(API).openConnection() as HttpURLConnection).apply {
+            val connection = (URL(API + "?queue=" + queue).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12000
                 readTimeout = 12000
                 requestMethod = "GET"
@@ -220,7 +233,7 @@ class RefreshWorker(context: Context, params: WorkerParameters): Worker(context,
             try {
                 if (connection.responseCode != 200) null
                 else connection.inputStream.bufferedReader().use { reader ->
-                    parseSchedule(reader.readText())
+                    parseSchedule(reader.readText(), queue)
                 }
             } finally {
                 connection.disconnect()
@@ -228,6 +241,7 @@ class RefreshWorker(context: Context, params: WorkerParameters): Worker(context,
         } catch (_: Exception) {
             null
         }
+        if (QueueSettings.selected(applicationContext) != queue) return Result.success()
         Renderer.render(applicationContext, schedule)
         WidgetClock.schedule(applicationContext)
         scheduleNextBoundary(applicationContext, schedule)
@@ -245,6 +259,12 @@ class RefreshWorker(context: Context, params: WorkerParameters): Worker(context,
             )
             WidgetClock.schedule(context)
             refresh(context)
+        }
+
+        fun refreshAfterQueueChange(context: Context) {
+            Renderer.render(context, null)
+            workManager(context).enqueueUniqueWork("LightFlowQueueChanged",
+                ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RefreshWorker>().build())
         }
 
         fun refresh(context: Context, userInitiated: Boolean = false) {
@@ -356,7 +376,7 @@ private object WidgetTapGestures {
             try {
                 // A direct startActivity() from a background BroadcastReceiver may be
                 // blocked by modern Android. Use a user-initiated Activity PendingIntent.
-                val browser = Intent(Intent.ACTION_VIEW, Uri.parse(SITE)).apply {
+                val browser = Intent(Intent.ACTION_VIEW, Uri.parse(QueueSettings.site(context))).apply {
                     addCategory(Intent.CATEGORY_BROWSABLE)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -503,7 +523,25 @@ class WidgetClockReceiver : BroadcastReceiver() {
 class OpenSiteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SITE)))
-        finish()
+        val queues = QueueSettings.queues
+        var selected = queues.indexOf(QueueSettings.selected(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Підчерга для всіх віджетів")
+            .setSingleChoiceItems(queues.toTypedArray(), selected) { _, which -> selected = which }
+            .setPositiveButton("Зберегти") { _, _ ->
+                QueueSettings.save(this, queues[selected])
+                RefreshWorker.refreshAfterQueueChange(this)
+                finish()
+            }
+            .setNeutralButton("Знайти за адресою") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SITE + "#settlement-search")))
+                finish()
+            }
+            .setNegativeButton("Відкрити LightFlow") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(QueueSettings.site(this))))
+                finish()
+            }
+            .setOnCancelListener { finish() }
+            .show()
     }
 }

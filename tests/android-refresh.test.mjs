@@ -74,7 +74,7 @@ test('Android background refresh includes next-change one-shot job',()=>{
   assert.match(kotlin,/setAndAllowWhileIdle\(/);
   assert.match(kotlin,/WidgetClock\.schedule\(applicationContext\)/);
   assert.match(kotlin,/OutOfQuotaPolicy\.RUN_AS_NON_EXPEDITED_WORK_REQUEST/);
-  assert.doesNotMatch(kotlin,/SharedPreferences|FileManager|DataStore|SQLiteDatabase/);
+  assert.doesNotMatch(kotlin,/FileManager|DataStore|SQLiteDatabase/);
 });
 test('Cloudflare 4-minute cron stays below 1000 KV writes/day for baseline',()=>{
   const wrangler=JSON.parse(readFileSync('wrangler.jsonc','utf8'));

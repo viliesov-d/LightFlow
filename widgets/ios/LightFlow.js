@@ -1,10 +1,13 @@
 // LightFlow for iPhone — ONE Scriptable script, three Home Screen widgets and one Lock Screen widget.
-// Scriptable widget Parameter: "bulb", "mini", "large", "lock" (accessoryRectangular).
+// Scriptable widget Parameter: bulb, mini, large, lock; optional queue e.g. mini:6.2.
 // Free forever: the script fetches the official schedule from our Cloudflare API.
 // No Apple Developer membership, custom IPA signing, local cache or data storage.
 const API = "https://lightflow-api.lightflow-viliesov.workers.dev/api/v1/schedule";
 const SITE = "https://lightflow-api.lightflow-viliesov.workers.dev/";
 const TZ = "Europe/Kyiv";
+let selectedQueue = "1.1";
+const validQueue = queue => /^[1-6]\.[12]$/.test(queue);
+const queueQuery = queue => queue === "1.1" ? "" : "?queue=" + encodeURIComponent(queue);
 const PAL = {
   mint: new Color("#6CE7BA"),
   coral: new Color("#F77989"),
@@ -41,7 +44,7 @@ function minuteOf(value) {
   return h * 60 + m;
 }
 function verified(data, now = new Date(), expectedDate = kyivDate(now)) {
-  if (!data || data.queue !== "1.1" || data.kind !== "schedule" ||
+  if (!data || data.queue !== selectedQueue || data.kind !== "schedule" ||
       !(expectedDate === kyivDate(now) ? ["scheduled_on", "scheduled_off"] : ["future_schedule"]).includes(data.state) ||
       data.date !== expectedDate ||
       !Array.isArray(data.periods) || !data.periods.length ||
@@ -190,12 +193,12 @@ function dialArt(data, now, compact) {
   }).format(now);
   if(compact){
     centered(dc,dateLabel,cy-69,size,18,PAL.muted);
-    centered(dc,"1.1",cy-37,size,56,PAL.white,true);
+    centered(dc,selectedQueue || "?",cy-37,size,56,PAL.white,true);
     centered(dc,status,cy+26,size,status.length>10?18:20,tone,true);
     centered(dc,"за графіком",cy+53,size,12,PAL.muted);
   } else {
     centered(dc,dateLabel,cy-99,size,31,PAL.muted);
-    centered(dc,"1.1",cy-61,size,91,PAL.white,true);
+    centered(dc,selectedQueue || "?",cy-61,size,91,PAL.white,true);
     centered(dc,"ПІДЧЕРГА",cy+40,size,20,PAL.muted);
     line(dc,cx-87,cy+84,cx+87,cy+84,PAL.quiet,2);
     centered(dc,!span?"Статус невідомий":span.state==="scheduled_off"?
@@ -227,7 +230,7 @@ async function lockNext(data, now) {
   day.setUTCDate(day.getUTCDate()+1);
   const tomorrow = day.toISOString().slice(0,10);
   try {
-    const req = new Request(API + "?date=" + tomorrow);
+    const req = new Request(API + "?date=" + tomorrow + (selectedQueue === "1.1" ? "" : "&queue=" + encodeURIComponent(selectedQueue)));
     req.timeoutInterval = 5;
     const future = await req.loadJSON();
     if (verified(future,now,tomorrow)) {
@@ -270,7 +273,8 @@ function lockArt(data, now, next) {
 }
 async function fetchSchedule(now) {
   try {
-    const req = new Request(API);
+    if (!selectedQueue) return null;
+    const req = new Request(API + queueQuery(selectedQueue));
     req.timeoutInterval = 12;
     const data = await req.loadJSON();
     return verified(data,now) ? data : null;
@@ -281,19 +285,22 @@ async function fetchSchedule(now) {
 // Use Scriptable's documented run URL so the selected script name need not be hardcoded.
 function widgetLaunchURL() {
   const url = URLScheme.forRunningScript();
-  return url + (url.includes("?") ? "&" : "?") + "lightflowOpen=1";
+  return url + (url.includes("?") ? "&" : "?") + "lightflowOpen=1" + (selectedQueue && selectedQueue !== "1.1" ? "&queue=" + encodeURIComponent(selectedQueue) : "");
 }
 async function run() {
   // Widget rendering is background-only. Open the web UI only on a foreground tap.
   if (!config.runsInWidget && config.runsInApp && args.queryParameters?.lightflowOpen === "1") {
     const web = new WebView();
-    await web.loadURL(SITE);
+    const queue = args.queryParameters?.queue;
+    await web.loadURL(SITE + (validQueue(queue) ? queueQuery(queue) : ""));
     await web.present(true);
     Script.complete();
     return;
   }
   const now=new Date();
-  const param=String(args.widgetParameter || "bulb").trim().toLowerCase();
+  const [modeParam, queueParam, ...extra]=String(args.widgetParameter || "bulb").trim().toLowerCase().split(":");
+  const param=modeParam.trim();
+  selectedQueue=queueParam===undefined ? "1.1" : !extra.length && validQueue(queueParam.trim()) ? queueParam.trim() : null;
   const family=config.widgetFamily || "small";
   // Set widget Parameter to bulb or mini for two distinct SMALL widgets.
   // For a LARGE widget, use the same script with Parameter "large".
