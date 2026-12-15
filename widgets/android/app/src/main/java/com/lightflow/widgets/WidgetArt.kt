@@ -159,7 +159,7 @@ internal object WidgetArt {
             // Keep the date, subqueue and state; abbreviate secondary labels for clarity.
             write(c,now.format(DateTimeFormatter.ofPattern("d MMM",Locale("uk"))),
                 cx,cy-side*.138f,side*.043f,muted,medium)
-            write(c,"1.1",cx,cy+side*.014f,side*.145f,text,bold)
+            write(c,data?.queue ?: "?",cx,cy+side*.014f,side*.145f,text,bold)
             val shortStatus=when(current?.off){
                 true->"Відключення"
                 false->"Є світло"
@@ -171,7 +171,7 @@ internal object WidgetArt {
         } else {
             write(c,now.format(DateTimeFormatter.ofPattern("d MMMM",Locale("uk"))),
                 cx,cy-side*.152f,side*.047f,muted,medium)
-            write(c,"1.1",cx,cy-side*.017f,side*.128f,text,bold)
+            write(c,data?.queue ?: "?",cx,cy-side*.017f,side*.128f,text,bold)
             write(c,"ПІДЧЕРГА",cx,cy+side*.038f,side*.030f,muted,medium)
             c.drawLine(cx-side*.139f,cy+side*.081f,
                 cx+side*.139f,cy+side*.081f,
