@@ -534,7 +534,7 @@ class OpenSiteActivity : Activity() {
                 finish()
             }
             .setNeutralButton("Знайти за адресою") { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.cherkasyoblenergo.com/off")))
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SITE + "#settlement-search")))
                 finish()
             }
             .setNegativeButton("Відкрити LightFlow") { _, _ ->

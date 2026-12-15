@@ -291,7 +291,7 @@ export const pickerScript = String.raw`
   let selectedQueue = '';
   let street = null;
   let addressQueue = '';
-  let addressRequested = false;
+  let addressRequested = location.hash==='#settlement-search';
   const streetBox = combobox('street','street-list',0,()=>{
     const streets = placeData(place)?.streets || {};
     return Object.keys(streets).map(name=>({name,entries:streets[name]}));

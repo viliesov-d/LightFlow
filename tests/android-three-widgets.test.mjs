@@ -79,4 +79,6 @@ test('Android settings persist only the selected queue and validate matching API
   assert.match(controller,/URL\(API \+ "\?queue=" \+ queue\)/);
   assert.match(controller,/class OpenSiteActivity : Activity/);
   assert.match(controller,/setSingleChoiceItems/);
+  assert.ok(controller.includes('Uri.parse(SITE + "#settlement-search")'));
+  assert.doesNotMatch(controller,/cherkasyoblenergo\.com\/off/);
 });
