@@ -90,7 +90,7 @@ async function simulate({parameter='bulb',family='small',response=makeSchedule()
     Path:FakePath,DrawContext:FakeContext,
     Font:{boldSystemFont:n=>n,mediumSystemFont:n=>n},
     ListWidget:FakeWidget,
-    Request:class {constructor(url){this.url=url;} async loadJSON(){model.requests=(model.requests||0)+1;return this.url.includes('?date=')?tomorrowResponse:response;} },
+    Request:class {constructor(url){this.url=url;} async loadJSON(){model.requests=(model.requests||0)+1; (model.requestUrls??=[]).push(this.url);return this.url.includes('?date=')?tomorrowResponse:response;} },
     URLScheme:{forRunningScript(){return runURL;}},
     WebView:class {async loadURL(url){model.webURL=url;} async present(fullscreen){model.fullscreen=fullscreen;}},
     args:{widgetParameter:parameter,queryParameters},
@@ -214,4 +214,14 @@ test('lock screen uses verified tomorrow schedule when no opposite period remain
   const stale=await simulate({family:'accessoryRectangular',now,response,tomorrowResponse:{...tomorrowResponse,checkedAt:'2020-01-01T00:00:00Z'}});
   assert.ok(stale.operations.includes('Далі невідомо'));
   assert.ok(!stale.operations.includes('05:00–08:00'));
+});
+
+
+test('each iPhone widget can select its own queue and open the same queue on the website',async()=>{
+  const result=await simulate({parameter:'mini:6.2',family:'small',response:{...makeSchedule(),queue:'6.2'}});
+  assert.ok(result.operations.includes('6.2'));
+  assert.ok(result.model.requestUrls[0].endsWith('?queue=6.2'));
+  assert.ok(result.model.widget.url.endsWith('&queue=6.2'));
+  const {model}=await simulate({runsInWidget:false,queryParameters:{lightflowOpen:'1',queue:'6.2'}});
+  assert.ok(model.webURL.endsWith('?queue=6.2'));
 });
