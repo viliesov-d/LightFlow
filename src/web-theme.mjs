@@ -100,16 +100,14 @@ h1 { display:flex; align-items:center; gap:8px; font-size:23px; font-weight:690;
 .status .icon { color:var(--light); width:clamp(26px,8vw,37px); height:auto; aspect-ratio:1; stroke-width:1.5 }
 .status.off .icon { color:#cbccd1 }
 #dial-current { font-size:clamp(48px,15vw,72px); font-weight:500; letter-spacing:-.065em; line-height:1.1; margin:.07em 0 .13em; padding-right:.05em }
-#status { font-size:clamp(16px,4.7vw,22px); font-weight:560; letter-spacing:-.4px }
-#details { color:var(--dim); font-size:clamp(12px,3.6vw,15px); margin-top:3px }
-.summary { display:grid; grid-template-columns:1fr 1fr; margin:10px 0 20px }
-.metric { display:grid; justify-content:center; gap:3px }
-.metric + .metric { border-left:1px solid var(--edge) }
-.metric span { color:#b3b3b9; font-size:14px; display:flex; align-items:center; gap:8px }
-.metric span:before { content:""; height:9px; width:9px; border-radius:50%; background:var(--light) }
-.metric + .metric span:before { background:var(--shade) }
-.metric strong { font-size:clamp(23px,7vw,32px); line-height:1.25; letter-spacing:-.04em; font-weight:550; white-space:nowrap }
-.metric small { font-size:.61em; font-weight:460; letter-spacing:-.01em; color:#c7c7ca }
+#status { color:var(--dim); font-size:clamp(14px,4vw,18px); margin-top:2px }
+#change { display:flex; align-items:center; justify-content:space-between; min-height:50px; gap:10px; margin:10px 0 20px }
+#change-kind { display:block; font-size:19px; font-weight:550; letter-spacing:-.4px }
+#change-time { display:block; color:var(--dim); margin-top:2px; font-size:14px }
+#change:has(#countdown[hidden]) #change-kind { color:var(--dim); font-size:16px; font-weight:450 }
+#countdown { color:#c7c7ca; font-size:15px; white-space:nowrap }
+#countdown strong { color:var(--light); font-size:clamp(24px,7vw,32px); letter-spacing:-.04em; font-weight:550 }
+.agenda:has(#change[hidden]) .segment:first-child { border-top:0 }
 .segment,.queue-row { display:flex; align-items:center; gap:16px; min-height:54px; border-top:1px solid var(--edge); font-size:17px; font-weight:500; letter-spacing:-.3px }
 .segment .icon { color:var(--light); width:18px; stroke-width:1.9 }
 .range-dash { margin:0 .36em; color:var(--dim); font-weight:400 }
@@ -160,6 +158,9 @@ footer a { gap:4px }
   .day-nav { gap:15px }
   .day-nav button { font-size:15px }
   #day,footer { font-size:12px }
+  #change-kind { font-size:17px }
+  #change-time,#countdown { font-size:13px }
+  #countdown strong { font-size:22px }
   #updated { font-size:0 }
   #updated:after { content:attr(data-time); font-size:12px }
 }
@@ -182,10 +183,11 @@ footer a { gap:4px }
   #day { font-size:15px; padding-bottom:10px }
   .dial-shell { width:100%; grid-row:1/5; grid-column:1; margin:0; align-self:center }
   #dial-current { font-size:clamp(64px,7vw,84px) }
-  .summary { margin:34px 0 32px }
-  .metric { gap:8px }
-  .metric span { font-size:15px }
-  .metric strong { font-size:clamp(30px,3vw,38px) }
+  #change { min-height:56px; margin:30px 0 }
+  #change-kind { font-size:22px }
+  #change-time { font-size:15px }
+  #countdown { font-size:17px }
+  #countdown strong { font-size:clamp(28px,2.5vw,36px) }
   .segment { min-height:63px; font-size:19px }
   .segment .duration { font-size:15px }
   .segment .icon { width:21px }
