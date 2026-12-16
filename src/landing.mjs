@@ -340,10 +340,16 @@ const HTML = String.raw`<!doctype html>
   ${pickerScript}
   let busy=false;
   async function load() {
-    if(!selectedQueue || busy)return;
+    if(busy)return;
     busy=true;el('reload').disabled=true;
     const requestQueue=selectedQueue;
     try {
+      if(!requestQueue) {
+        const response=await fetch('/api/v1/schedule?queue=all',{cache:'no-store'});
+        const overview=response.ok ? await response.json() : null;
+        if(!selectedQueue)showOverview(overview);
+        return;
+      }
       const response=requestQueue==='1.1'
         ? await fetch('/api/v1/schedule',{cache:'no-store'})
         : await fetch('/api/v1/schedule?queue='+encodeURIComponent(requestQueue),{cache:'no-store'});
@@ -357,7 +363,8 @@ const HTML = String.raw`<!doctype html>
           : 'Немає перевіреного графіка для цієї дати.');
       } else show(data);
     } catch {
-      if(requestQueue===selectedQueue)clearUnknown('Не вдалося завантажити графік. Перевірте підключення до інтернету.');
+      if(!selectedQueue && !requestQueue)showOverview(null);
+      else if(requestQueue===selectedQueue)clearUnknown('Не вдалося завантажити графік. Перевірте підключення до інтернету.');
     } finally {
       busy=false;el('reload').disabled=false;
       if(requestQueue!==selectedQueue)load();

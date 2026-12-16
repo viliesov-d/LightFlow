@@ -60,3 +60,21 @@ test('stale queue returns unknown rather than a previous interval',async()=>{
   assert.equal(body.state,'unknown');
   assert.equal(body.reason,'stale');
 });
+
+test('queue comparison reads once and leaves missing or stale rows unverified',async()=>{
+  const env={SCHEDULES:new KV()};
+  await syncSchedules(env,{at,fetcher:fixture(queues.slice(0,11)).fetcher});
+  let reads=0;
+  const read=env.SCHEDULES.get.bind(env.SCHEDULES);
+  env.SCHEDULES.get=key=>{reads++;return read(key);};
+  const {status,body}=await get(createWorker({now:()=>at}),env,'?queue=all');
+  assert.equal(status,200);
+  assert.equal(reads,1);
+  assert.equal(body.date,'2026-11-10');
+  assert.deepEqual(Object.keys(body.queues),queues);
+  assert.deepEqual(body.queues['2.1'],[{start:'02:00',end:'03:00'}]);
+  assert.equal(body.queues['6.2'],null);
+  const stale=createWorker({now:()=>new Date(at.getTime()+21*60*1000)});
+  const result=await get(stale,env,'?queue=all');
+  assert.ok(Object.values(result.body.queues).every(row=>row===null));
+});

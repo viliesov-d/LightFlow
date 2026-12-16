@@ -57,6 +57,8 @@ export const pickerStyles = `
     color:var(--accent); min-height:36px; border-radius:6px; text-align:left; font-size:14px;
   }
   .picker .link-button:hover { text-decoration:underline }
+  .picker .link-button:not(:last-child) { margin-right:12px }
+  .picker #all-queues { color:var(--hint); text-decoration:underline; text-underline-offset:3px }
   #address-toggle:after {
     content:""; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
     transform:rotate(45deg); margin:-4px 4px 0 10px;
@@ -68,6 +70,19 @@ export const pickerStyles = `
   .picker .address-actions strong { color:#8aebca; font-weight:650 }
   .picker .address-actions button { padding:9px 14px; font-size:14px }
   .picker .address-actions button:disabled { opacity:.65 }
+  #queue-overview { grid-column:1/-1 }
+  #queue-overview h2 { margin:4px 0 6px; font-size:18px }
+  #queue-rows { display:grid; gap:7px; margin-top:12px }
+  .queue-row {
+    display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px;
+    text-align:left; font-weight:500; padding:12px; border-radius:14px;
+    background:#16263c; border:1px solid var(--line); line-height:1.6;
+  }
+  .queue-row strong { font-size:16px; color:var(--accent); background:#243c59; padding:4px 10px; border-radius:9px }
+  .queue-row span { display:flex; flex-wrap:wrap; column-gap:14px; font-size:14px; font-variant-numeric:tabular-nums }
+  .queue-row::after { content:""; border:solid var(--hint); border-width:1.5px 1.5px 0 0; width:7px; height:7px; transform:rotate(45deg); margin-right:3px }
+  .queue-row:hover,.queue-row:focus-visible { background:#223952; border-color:var(--accent) }
+  .queue-row.suggested { border-color:var(--accent) }
   @media(max-width:520px) {
     .picker { grid-template-columns:minmax(0,1fr) auto; gap:10px 12px }
     .location { grid-column:1/-1 }
@@ -107,8 +122,10 @@ export const pickerMarkup = `
     </div>
     <div class="wide">
       <p id="place-info" role="status" hidden></p>
+      <button id="compare-again" class="link-button" type="button" hidden>Порівняти графіки</button>
       <button class="link-button" id="address-toggle" type="button" aria-expanded="false"
         aria-controls="address-fields">Знайти підчергу за адресою</button>
+      <button id="all-queues" class="link-button" type="button" hidden>Інша підчерга</button>
       <div id="address-fields" hidden>
         <div class="address-fields">
           ${searchField('street','Вулиця','Назва вулиці','street-list')}
@@ -125,6 +142,11 @@ export const pickerMarkup = `
         </div>
       </div>
     </div>
+    <section id="queue-overview" aria-labelledby="overview-title" hidden>
+      <h2 id="overview-title"></h2>
+      <p id="overview-info" role="status"></p>
+      <div id="queue-rows"></div>
+    </section>
   </section>`;
 
 export const houseLookupScript = String.raw`
@@ -283,10 +305,13 @@ export const pickerScript = String.raw`
     id:s.id, name:s.name, city:s.type==='місто',
     caption:s.type+' · '+s.community+' громада · '+s.district+' район'
   }));
-  const currentDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'}).format(new Date());
+  const kyivDate = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'}).format(new Date());
+  const currentDate = kyivDate();
   const inSeason = currentDate>=directory.start && currentDate<directory.end;
   const placeData = place => inSeason && place ? directory.places[place.id] : null;
-  const queuesFor = place => place ? (placeData(place)?.queues || []) : validQueues;
+  let manual = false;
+  const queuesFor = place => manual ? validQueues : placeData(place)?.queues || validQueues;
+  const suggestionsFor = place => (inSeason && place && directory.suggestions[place.id]) || [];
   let place = null;
   let selectedQueue = '';
   let street = null;
@@ -370,13 +395,14 @@ export const pickerScript = String.raw`
     const data = placeData(place);
     const hasStreets = data && Object.keys(data.streets).length>0;
     const options = queues.map(q=>new Option(q,q));
-    if (!selectedQueue) {
-      const prompt = new Option(queues.length?'Оберіть':'Немає даних','');
+    if (place && (queues.length>1 || data?.note)) {
+      const prompt = new Option(data && !manual?'Оберіть':'Вручну','');
       prompt.disabled = true;
       options.unshift(prompt);
     }
     queueSelect.replaceChildren(...options);
-    queueSelect.disabled = !queues.length;
+    el('all-queues').hidden = !data;
+    el('all-queues').textContent = manual ? 'Повернути місцеві підчерги' : 'Інша підчерга';
     addressToggle.hidden = !!place && !hasStreets;
     streetBox.setValue('');
     selectStreet(null);
@@ -386,19 +412,54 @@ export const pickerScript = String.raw`
     if (place) {
       info = place.caption+'. ';
       if (!inSeason) info += 'Термін дії адресного переліку завершився.';
-      else if (!data) info += 'Немає перевіреної прив’язки до підчерг.';
+      else if (manual) info += 'Відкрито ручний вибір з усіх 12 підчерг області.';
+      else if (!data) info += 'У переліку немає однозначної прив’язки.';
+      else if (data.note) info += data.note;
       else if (queues.length===1) info += 'У переліку одна підчерга — '+queues[0]+'.';
-      if (data && !hasStreets) info += ' У джерелі немає переліку вулиць і будинків.';
-      if (!queues.length) info += ' Очистіть населений пункт, щоб обрати підчергу вручну.';
+      const suggestions = suggestionsFor(place);
+      if (suggestions.length) info += ' Збіг за годинами попередніх відключень — '+suggestions.join(', ')+'. Це лише підказка. Перевірте свою підчергу.';
+      else if (!data) info += ' Виберіть відому вам підчергу вручну.';
     }
     message(el('place-info'),info.trim());
   }
 
-  function choosePlace(item) {
-    place = item;
+  function showOverview(data) {
+    const rows = el('queue-rows');
+    rows.replaceChildren();
+    const date = kyivDate();
+    if (data?.date!==date || !data.queues) {
+      message(el('overview-info'),'Не вдалося завантажити графіки. Оберіть підчергу зі списку, щоб перевірити її окремо.');
+      return;
+    }
+    message(el('overview-info'),'Планові відключення на '+dates.format(new Date(date+'T12:00:00Z'))+'. Натисніть на підчергу, щоб відкрити графік.');
+    const suggested = suggestionsFor(place);
     const queues = queuesFor(place);
-    const queue = place ? (queues.length===1 ? queues[0] : '') : selectedQueue || '1.1';
-    selectedQueue = queue;
+    for (const q of [...suggested,...queues.filter(x=>!suggested.includes(x))]) {
+      const row = makeNode('button','queue-row'+(suggested.includes(q)?' suggested':''));
+      row.type = 'button';
+      const times = makeNode('span','');
+      const outages = data.queues[q];
+      if (!Array.isArray(outages)) times.textContent = 'Графік не підтверджено';
+      else if (!outages.length) times.textContent = 'Без планових відключень';
+      else for (const span of outages) times.append(makeNode('span','',span.start+'–'+span.end));
+      row.append(makeNode('strong','',q),times);
+      row.addEventListener('click',()=>{
+        queueSelect.value = q;
+        queueSelect.dispatchEvent(new Event('change'));
+        queueSelect.focus({preventScroll:true});
+        el('schedule').scrollIntoView({block:'nearest'});
+      });
+      rows.append(row);
+    }
+  }
+  el('compare-again').addEventListener('click',()=>changeQueue(''));
+  el('all-queues').addEventListener('click',()=>choosePlace(place,!manual));
+
+  function choosePlace(item, useManual=false) {
+    place = item;
+    manual = useManual;
+    const queues = queuesFor(place);
+    const queue = place ? (queues.length===1 && !placeData(place).note ? queues[0] : '') : selectedQueue || '1.1';
     renderPlace();
     changeQueue(queue);
   }
@@ -406,8 +467,14 @@ export const pickerScript = String.raw`
   function updateQueueLabel() {
     queueSelect.value = selectedQueue;
     el('schedule').hidden = !selectedQueue;
+    el('compare-again').hidden = !place || !selectedQueue || queuesFor(place).length===1;
+    el('queue-overview').hidden = !!selectedQueue;
+    el('queue-rows').replaceChildren();
+    el('overview-title').textContent = placeData(place) && !manual ? 'Підчерги населеного пункту' : 'Усі підчерги області';
+    message(el('overview-info'),'Завантажуємо графіки…');
     el('queue-subtitle').textContent = (place?.name || 'Черкаська область') +
-      (selectedQueue ? ' · підчерга '+selectedQueue : '');
+      (selectedQueue ? ' · підчерга '+selectedQueue : '') +
+      (selectedQueue && place && (manual || !placeData(place)) ? ' · вручну' : '');
     el('dial-queue').textContent = selectedQueue;
     el('api-link').hidden = !selectedQueue;
     el('api-link').href = '/api/v1/schedule?queue='+selectedQueue;
@@ -443,13 +510,15 @@ export const pickerScript = String.raw`
     place = places.find(item=>item.id===id) || null;
     savedQueue = localStorage.getItem('lightflow.queue');
   } catch {}
+  if (placeData(place) && validQueues.includes(savedQueue) && !placeData(place).queues.includes(savedQueue)
+      && (!requestedQueue || requestedQueue===savedQueue)) manual = true;
   if (validQueues.includes(requestedQueue)) {
-    if (!queuesFor(place).includes(requestedQueue)) place = null;
+    if (!queuesFor(place).includes(requestedQueue) || (!placeData(place) && savedQueue!==requestedQueue)) place = null;
     selectedQueue = requestedQueue;
   } else {
     const choices = queuesFor(place);
     if (choices.includes(savedQueue)) selectedQueue = savedQueue;
-    else if (!place || choices.length===1) selectedQueue = choices[0];
+    else if (!place || (choices.length===1 && !placeData(place).note)) selectedQueue = choices[0];
   }
   placeBox.setValue(place?.name || '');
   renderPlace();
