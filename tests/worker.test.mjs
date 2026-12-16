@@ -116,7 +116,7 @@ test('homepage provides a readable online view while retaining JSON API routes',
   assert.match(response.headers.get('content-type'),/text\/html/);
   const html=await response.text();
   assert.match(html, /LightFlow/);
-  assert.match(html, /Статус невідомий/);
+  assert.match(html, /Графік поки недоступний/);
   assert.match(html, /api\/v1\/schedule/);
   const unknown=await worker.fetch(new Request('https://lightflow.example/does-not-exist'),{});
   assert.equal(unknown.status,404);

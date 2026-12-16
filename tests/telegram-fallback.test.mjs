@@ -107,9 +107,10 @@ test('new unparseable official revision is not replaced by an older telegram pub
 test('website labels verified Telegram provenance without accepting arbitrary URLs',async()=>{
   const {landingResponse}=await import('../src/landing.mjs');
   const html=await (await landingResponse()).text();
-  assert.match(html,/Джерело: офіційний Telegram/);
+  assert.match(html,/Telegram обленерго/);
   assert.match(html,/pat_cherkasyoblenergo/);
-  assert.match(html,/Джерело: сайт обленерго/);
+  assert.match(html,/Черкасиобленерго/);
+  assert.match(html,/media\|\|telegram \? url : directory.source/);
   assert.match(html,/source-link/);
 });
 

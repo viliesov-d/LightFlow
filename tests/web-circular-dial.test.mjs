@@ -13,7 +13,9 @@ test('homepage renders round 24-hour graph instead of old interval cards',async(
   assert.match(html,/id="dial-current"/);
   assert.match(html,/class="ring-track"/);
   assert.doesNotMatch(html,/class="periods" id="periods"/);
-  assert.match(html,/Точні години відключення/);
+  assert.match(html,/outage-time/);
+  assert.match(html,/power-time/);
+  assert.match(html,/name="theme-color" content="#000000"/);
   assert.match(html,/id="outages"/);
   assert.match(html,/id="off-total"/);
   assert.match(html,/id="on-total"/);
@@ -40,8 +42,8 @@ test('no verified data still hides current schedule and does not claim power is 
   const html=await (await landingResponse()).text();
   assert.match(html,/el\('available'\)\.hidden=true/);
   assert.match(html,/activeSchedule=null/);
-  assert.match(html,/Статус невідомий/);
-  assert.match(html,/if\(!validate\(data\)\)/);
+  assert.match(html,/Графік поки недоступний/);
+  assert.match(html,/data\.date!==date \|\| data\.queue!==selectedQueue \|\| !validate\(data\)/);
   assert.match(html,/el\('available'\)\.hidden=false/);
-  assert.match(html,/fetch\('\/api\/v1\/schedule',\{cache:'no-store'\}\)/);
+  assert.match(html,/fetch\(url,\{cache:'no-store',signal:request.signal\}\)/);
 });

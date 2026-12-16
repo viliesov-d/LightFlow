@@ -78,10 +78,11 @@ test('homepage contains grouped view and valid inline script',async()=>{
   const worker=createWorker();
   const response=await worker.fetch(new Request('https://example.test/'),{});
   const html=await response.text();
-  assert.match(html, /Графік електропостачання на сьогодні/);
-  assert.match(html, /Точні години відключення/);
+  assert.match(html, /id="today"[^>]*>Сьогодні/);
+  assert.match(html, /id="tomorrow"[^>]*>Завтра/);
+  assert.match(html, /Планові інтервали/);
   assert.match(html, /data\.periods/);
-  assert.match(html, /Сайт працює онлайн/);
+  assert.doesNotMatch(html, /Сайт працює онлайн|Введіть|Дані API|Стан сервера|синхронізації/);
   const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script);
   assert.doesNotThrow(()=>new Script(script));
