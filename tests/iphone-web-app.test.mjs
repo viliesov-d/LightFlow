@@ -13,6 +13,8 @@ test('iPhone LightFlow web app has a standalone manifest and a PNG touch icon',a
   assert.equal(manifest.name,'LightFlow');
   assert.equal(manifest.display,'standalone');
   assert.equal(manifest.start_url,'/');
+  assert.equal(manifest.theme_color,'#000000');
+  assert.equal(manifest.background_color,'#000000');
   assert.equal(manifest.scope,'/');
   assert.equal(manifest.icons.length,1);
   assert.equal(manifest.icons[0].src,'/apple-touch-icon.png');

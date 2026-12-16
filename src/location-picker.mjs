@@ -1,112 +1,13 @@
-// This markup and script are included in the Worker's standalone homepage.
-export const pickerStyles = `
-  .picker {
-    --line:#405572;
-    --hint:#afc0d7;
-    --accent:#8fd2ff;
-    margin:0 0 20px;
-    display:grid;
-    grid-template-columns:minmax(0,1fr) 130px;
-    gap:12px 16px;
-  }
-  .picker label { display:block; margin:0 0 7px; font-size:14px; font-weight:600 }
-  .picker input,.picker select {
-    width:100%; min-width:0; height:46px; font:inherit; font-size:16px;
-    color:inherit; background:#16263c; border:1px solid var(--line);
-    padding:0 12px; border-radius:12px;
-  }
-  .picker select { cursor:pointer; padding-right:4px }
-  .picker select:disabled,.picker input:disabled { cursor:default; color:var(--hint); opacity:.7 }
-  .picker input::placeholder { color:#9dafc6; opacity:1 }
-  .picker input:focus,.picker select:focus {
-    border-color:var(--accent); outline:3px solid #70c5ff20;
-  }
-  .field { position:relative; min-width:0 }
-  .picker input[type=search] { padding-right:40px; text-overflow:ellipsis }
-  .picker input::-webkit-search-cancel-button { display:none }
-  .control { position:relative }
-  .picker #settlement-search { padding-left:41px }
-  .search-icon {
-    position:absolute; left:15px; top:14px; width:14px; height:14px;
-    border:2px solid var(--hint); border-radius:50%; pointer-events:none;
-  }
-  .search-icon:after {
-    content:""; position:absolute; width:8px; height:2px; border-radius:2px;
-    background:var(--hint); top:12px; left:9px; transform:rotate(45deg);
-  }
-  .picker .clear {
-    position:absolute; right:2px; top:2px; width:40px; padding:0; font:22px system-ui;
-    color:var(--hint); background:transparent; border:0;
-  }
-  .picker .clear:hover { color:white; background:#ffffff0d }
-  .options {
-    position:absolute; top:calc(100% + 6px); left:0; right:0; z-index:5;
-    margin:0; padding:5px; list-style:none; background:#1b2c44; border:1px solid #486181;
-    border-radius:14px; max-height:min(315px,42dvh); overflow:auto;
-    overscroll-behavior:contain; box-shadow:0 14px 32px #02091288;
-  }
-  .options li { padding:11px 12px; cursor:pointer; border-radius:9px; font-size:15px; overflow-wrap:anywhere }
-  .options li:hover,.options li[aria-selected=true] { background:#2d4667 }
-  .options small { display:block; color:#bdcee3; margin-top:3px; font-size:12px; line-height:1.45 }
-  .options mark { background:none; color:var(--accent); font-weight:700 }
-  .picker .wide { grid-column:1/-1 }
-  .picker p { margin:0; font-size:13px; color:var(--hint); line-height:1.5 }
-  .picker .message { margin-top:6px }
-  .picker .link-button {
-    display:inline-flex; align-items:center; background:none; border:none; padding:0 2px;
-    color:var(--accent); min-height:36px; border-radius:6px; text-align:left; font-size:14px;
-  }
-  .picker .link-button:hover { text-decoration:underline }
-  .picker .link-button:not(:last-child) { margin-right:12px }
-  .picker #all-queues { color:var(--hint); text-decoration:underline; text-underline-offset:3px }
-  #address-toggle:after {
-    content:""; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
-    transform:rotate(45deg); margin:-4px 4px 0 10px;
-  }
-  #address-toggle[aria-expanded=true]:after { transform:rotate(225deg); margin-top:4px }
-  .address-fields { display:grid; grid-template-columns:minmax(0,1fr) 130px; gap:12px 16px; margin:8px 0 }
-  .picker .address-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px }
-  .picker .address-actions p { flex:1; min-width:160px }
-  .picker .address-actions strong { color:#8aebca; font-weight:650 }
-  .picker .address-actions button { padding:9px 14px; font-size:14px }
-  .picker .address-actions button:disabled { opacity:.65 }
-  #queue-overview { grid-column:1/-1 }
-  #queue-overview h2 { margin:4px 0 6px; font-size:18px }
-  #queue-rows { display:grid; gap:7px; margin-top:12px }
-  .queue-row {
-    display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:12px;
-    text-align:left; font-weight:500; padding:12px; border-radius:14px;
-    background:#16263c; border:1px solid var(--line); line-height:1.6;
-  }
-  .queue-row strong { font-size:16px; color:var(--accent); background:#243c59; padding:4px 10px; border-radius:9px }
-  .queue-row span { display:flex; flex-wrap:wrap; column-gap:14px; font-size:14px; font-variant-numeric:tabular-nums }
-  .queue-row::after { content:""; border:solid var(--hint); border-width:1.5px 1.5px 0 0; width:7px; height:7px; transform:rotate(45deg); margin-right:3px }
-  .queue-row:hover,.queue-row:focus-visible { background:#223952; border-color:var(--accent) }
-  .queue-row.suggested { border-color:var(--accent) }
-  @media(max-width:520px) {
-    .picker { grid-template-columns:minmax(0,1fr) auto; gap:10px 12px }
-    .location { grid-column:1/-1 }
-    .queue-field { grid-column:1/-1; display:flex; align-items:center; gap:14px }
-    .queue-field label { margin:0 }
-    .queue-field select { flex:1; max-width:100% }
-    .address-fields { grid-template-columns:minmax(0,1fr) 104px; gap:10px }
-    .picker #street-list { min-width:calc(100% + 114px) }
-  }
-  @media(max-width:359px) {
-    .address-fields { grid-template-columns:1fr }
-    .picker #street-list { min-width:100% }
-  }
-`;
-
-function searchField(id, label, placeholder, listId) {
-  return `<div class="field ${id==='settlement'?'location':''}">
-    <label for="${id}-search">${label}</label>
+function searchField(id, label, listId) {
+  return `<div class="field">
     <div class="control">
-      ${id==='settlement'?'<span class="search-icon" aria-hidden="true"></span>':''}
+      ${id==='settlement'?'<svg class="icon" aria-hidden="true"><use href="#pin"/></svg>':''}
       <input id="${id}-search" type="search" role="combobox" autocomplete="off" spellcheck="false"
-        aria-autocomplete="list" aria-expanded="false" aria-controls="${listId}" aria-describedby="${id}-hint"
-        placeholder="${placeholder}">
-      <button id="${id}-clear" class="clear" type="button" aria-label="Очистити поле «${label}»" hidden>×</button>
+        aria-label="${label}" aria-autocomplete="list" aria-expanded="false" aria-controls="${listId}"
+        aria-describedby="${id}-hint" placeholder="${label}">
+      <button id="${id}-clear" class="clear" type="button" aria-label="Очистити поле «${label}»" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#close"/></svg>
+      </button>
       <ul id="${listId}" class="options" role="listbox" aria-label="${label}" hidden></ul>
     </div>
     <p id="${id}-hint" class="message" role="status" hidden></p>
@@ -114,40 +15,39 @@ function searchField(id, label, placeholder, listId) {
 }
 
 export const pickerMarkup = `
-  <section class="picker" aria-label="Вибір підчерги">
-    ${searchField('settlement','Населений пункт','Введіть від 3 літер','settlement-select')}
+  <div class="pick-row">
+    ${searchField('settlement','Місто чи село','settlement-select')}
     <div class="queue-field">
       <label for="queue-select">Підчерга</label>
+      <span id="queue-value" aria-hidden="true"></span>
+      <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
       <select id="queue-select"></select>
     </div>
-    <div class="wide">
+  </div>
+  <button id="address-toggle" type="button" aria-expanded="false" aria-controls="address-fields">
+    <svg class="icon" aria-hidden="true"><use href="#search"/></svg>Знайти підчергу
+  </button>
+  <div class="wide">
+    <div class="place-meta">
       <p id="place-info" role="status" hidden></p>
-      <button id="compare-again" class="link-button" type="button" hidden>Порівняти графіки</button>
-      <button class="link-button" id="address-toggle" type="button" aria-expanded="false"
-        aria-controls="address-fields">Знайти підчергу за адресою</button>
-      <button id="all-queues" class="link-button" type="button" hidden>Інша підчерга</button>
-      <div id="address-fields" hidden>
-        <div class="address-fields">
-          ${searchField('street','Вулиця','Назва вулиці','street-list')}
-          <div class="field">
-            <label for="house">Будинок</label>
-            <input id="house" type="text" autocomplete="off" autocapitalize="characters"
-              placeholder="№" maxlength="16" list="house-options" disabled>
-            <datalist id="house-options"></datalist>
-          </div>
-        </div>
-        <div class="address-actions">
-          <p id="address-result" role="status"></p>
-          <button type="button" id="use-address" hidden>Показати графік</button>
+      <button id="compare-again" type="button" hidden>Порівняти</button>
+      <button id="all-queues" type="button" hidden>Інша підчерга</button>
+    </div>
+    <div id="address-fields" hidden>
+      <div class="address-fields">
+        ${searchField('street','Вулиця','street-list')}
+        <div class="field house-field">
+          <input id="house" type="text" aria-label="Будинок" autocomplete="off" autocapitalize="characters"
+            placeholder="Будинок" maxlength="16" list="house-options" disabled>
+          <datalist id="house-options"></datalist>
         </div>
       </div>
+      <div class="address-actions">
+        <p id="address-result" role="status"></p>
+        <button type="button" id="use-address" hidden>Графік <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
     </div>
-    <section id="queue-overview" aria-labelledby="overview-title" hidden>
-      <h2 id="overview-title"></h2>
-      <p id="overview-info" role="status"></p>
-      <div id="queue-rows"></div>
-    </section>
-  </section>`;
+  </div>`;
 
 export const houseLookupScript = String.raw`
   function normalizeHouse(text) {
@@ -219,12 +119,11 @@ export const pickerScript = String.raw`
       clear.hidden = !input.value;
       message(hint,'');
       if (minimum && (query.match(/\p{L}/gu)||[]).length < minimum) {
-        if (input.value) message(hint,'Введіть щонайменше три літери.');
         return;
       }
       items = getItems().filter(item=>searchKey(item.name).includes(query));
       if (!items.length) {
-        message(hint, 'Збігів немає. Перевірте назву або спробуйте її частину.');
+        message(hint, 'Збігів немає');
         return;
       }
       const rank = item => {
@@ -288,7 +187,10 @@ export const pickerScript = String.raw`
       option.scrollIntoView({block:'nearest'});
     });
     list.addEventListener('mousedown',event=>event.preventDefault());
-    input.addEventListener('blur',close);
+    input.addEventListener('blur',()=>{
+      close();
+      message(hint,'');
+    });
     clear.addEventListener('click',()=>{
       setValue('');
       onChoose(null);
@@ -305,7 +207,8 @@ export const pickerScript = String.raw`
     id:s.id, name:s.name, city:s.type==='місто',
     caption:s.type+' · '+s.community+' громада · '+s.district+' район'
   }));
-  const kyivDate = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'}).format(new Date());
+  const calendar = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'});
+  const kyivDate = () => calendar.format(new Date());
   const currentDate = kyivDate();
   const inSeason = currentDate>=directory.start && currentDate<directory.end;
   const placeData = place => inSeason && place ? directory.places[place.id] : null;
@@ -352,22 +255,22 @@ export const pickerScript = String.raw`
     const number = normalizeHouse(house.value);
     const candidates = number ? houseQueues(street.entries, number) : keys;
     if (!candidates.length) {
-      result.textContent = 'Будинку немає в переліку. Для цієї вулиці вказано '+keys.join(', ')+'.';
+      result.textContent = 'Будинку немає в переліку. Вулиця — '+keys.join(', ');
       return;
     }
     if (!number && !house.disabled) {
-      result.textContent = 'Для вулиці вказано '+keys.join(', ')+'. Введіть номер будинку.';
+      result.textContent = 'Вулиця — '+keys.join(', ');
       return;
     }
     if (candidates.length>1) {
-      result.textContent = 'У переліку кілька підчерг: '+candidates.join(', ')+'. Виберіть свою вручну.';
+      result.textContent = 'Можливі підчерги — '+candidates.join(', ');
       return;
     }
     addressQueue = candidates[0];
-    const label = number ? 'Підчерга за адресою — ' : 'За вулицею вказана підчерга ';
+    const label = number ? 'Підчерга ' : 'За вулицею — ';
     result.append(makeNode('strong','',label+addressQueue));
-    if (!number) result.append('. Номерів будинків у переліку немає.');
-    else if (keys.some(q=>!street.entries[q])) result.append('. Для інших підчерг на цій вулиці номери вказано не всюди.');
+    if (!number) result.append(' · без номерів будинків');
+    else if (keys.some(q=>!street.entries[q])) result.append(' · неповний перелік будинків');
     apply.hidden = selectedQueue===addressQueue;
   }
 
@@ -376,14 +279,17 @@ export const pickerScript = String.raw`
     if (event.key==='Enter' && addressQueue) el('use-address').click();
   });
   el('use-address').addEventListener('click',()=>{
-    if (addressQueue) changeQueue(addressQueue);
-    el('status-card').scrollIntoView({block:'nearest'});
+    if (!addressQueue)return;
+    changeQueue(addressQueue);
+    setExpanded(false);
+    addressToggle.focus({preventScroll:true});
+    el('schedule').scrollIntoView({block:'nearest'});
   });
   addressToggle.addEventListener('click',()=>{
     if (!place) {
       addressRequested = true;
       el('settlement-search').focus();
-      message(el('settlement-hint'),'Спочатку виберіть населений пункт зі списку.');
+      el('settlement-search').select();
       return;
     }
     setExpanded(el('address-fields').hidden);
@@ -396,13 +302,13 @@ export const pickerScript = String.raw`
     const hasStreets = data && Object.keys(data.streets).length>0;
     const options = queues.map(q=>new Option(q,q));
     if (place && (queues.length>1 || data?.note)) {
-      const prompt = new Option(data && !manual?'Оберіть':'Вручну','');
+      const prompt = new Option('Підчерга','');
       prompt.disabled = true;
       options.unshift(prompt);
     }
     queueSelect.replaceChildren(...options);
     el('all-queues').hidden = !data;
-    el('all-queues').textContent = manual ? 'Повернути місцеві підчерги' : 'Інша підчерга';
+    el('all-queues').textContent = manual ? 'Місцеві підчерги' : 'Інша підчерга';
     addressToggle.hidden = !!place && !hasStreets;
     streetBox.setValue('');
     selectStreet(null);
@@ -410,28 +316,26 @@ export const pickerScript = String.raw`
     if (place) addressRequested = false;
     let info = '';
     if (place) {
-      info = place.caption+'. ';
-      if (!inSeason) info += 'Термін дії адресного переліку завершився.';
-      else if (manual) info += 'Відкрито ручний вибір з усіх 12 підчерг області.';
-      else if (!data) info += 'У переліку немає однозначної прив’язки.';
-      else if (data.note) info += data.note;
-      else if (queues.length===1) info += 'У переліку одна підчерга — '+queues[0]+'.';
       const suggestions = suggestionsFor(place);
-      if (suggestions.length) info += ' Збіг за годинами попередніх відключень — '+suggestions.join(', ')+'. Це лише підказка. Перевірте свою підчергу.';
-      else if (!data) info += ' Виберіть відому вам підчергу вручну.';
+      if (!inSeason) info = 'Термін дії переліку минув';
+      else if (manual) info = 'Ручний вибір';
+      else if (data?.note) info = data.note;
+      else if (suggestions.length) info = 'За попередніми графіками — '+suggestions.join(', ')+'. Лише підказка.';
+      else if (!data) info = 'Підчергу не визначено';
+      else if (places.some(p=>p.id!==place.id && p.name===place.name)) info = place.caption;
     }
-    message(el('place-info'),info.trim());
+    message(el('place-info'),info);
   }
 
   function showOverview(data) {
     const rows = el('queue-rows');
     rows.replaceChildren();
-    const date = kyivDate();
+    const date = scheduleDate();
     if (data?.date!==date || !data.queues) {
-      message(el('overview-info'),'Не вдалося завантажити графіки. Оберіть підчергу зі списку, щоб перевірити її окремо.');
+      message(el('overview-info'),'Графіки поки недоступні');
       return;
     }
-    message(el('overview-info'),'Планові відключення на '+dates.format(new Date(date+'T12:00:00Z'))+'. Натисніть на підчергу, щоб відкрити графік.');
+    message(el('overview-info'),'');
     const suggested = suggestionsFor(place);
     const queues = queuesFor(place);
     for (const q of [...suggested,...queues.filter(x=>!suggested.includes(x))]) {
@@ -440,7 +344,7 @@ export const pickerScript = String.raw`
       const times = makeNode('span','');
       const outages = data.queues[q];
       if (!Array.isArray(outages)) times.textContent = 'Графік не підтверджено';
-      else if (!outages.length) times.textContent = 'Без планових відключень';
+      else if (!outages.length) times.textContent = 'Без відключень';
       else for (const span of outages) times.append(makeNode('span','',span.start+'–'+span.end));
       row.append(makeNode('strong','',q),times);
       row.addEventListener('click',()=>{
@@ -466,18 +370,13 @@ export const pickerScript = String.raw`
 
   function updateQueueLabel() {
     queueSelect.value = selectedQueue;
-    el('schedule').hidden = !selectedQueue;
+    el('queue-value').textContent = selectedQueue || '—';
     el('compare-again').hidden = !place || !selectedQueue || queuesFor(place).length===1;
     el('queue-overview').hidden = !!selectedQueue;
     el('queue-rows').replaceChildren();
-    el('overview-title').textContent = placeData(place) && !manual ? 'Підчерги населеного пункту' : 'Усі підчерги області';
-    message(el('overview-info'),'Завантажуємо графіки…');
-    el('queue-subtitle').textContent = (place?.name || 'Черкаська область') +
-      (selectedQueue ? ' · підчерга '+selectedQueue : '') +
-      (selectedQueue && place && (manual || !placeData(place)) ? ' · вручну' : '');
+    el('overview-title').textContent = placeData(place) && !manual ? 'Відключення' : 'Підчерги області';
+    message(el('overview-info'),'Оновлюємо…');
     el('dial-queue').textContent = selectedQueue;
-    el('api-link').hidden = !selectedQueue;
-    el('api-link').href = '/api/v1/schedule?queue='+selectedQueue;
   }
 
   function changeQueue(queue) {
@@ -493,7 +392,7 @@ export const pickerScript = String.raw`
     try { history.replaceState(null,'',url); } catch {}
     updateQueueLabel();
     displayAddress();
-    clearUnknown('Завантажуємо графік вибраної підчерги.');
+    resetDisplay();
     load();
   }
   queueSelect.addEventListener('change',()=>{
