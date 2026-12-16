@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Script } from 'node:vm';
-import { landingResponse } from '../src/landing.mjs';
+import { Script, runInNewContext } from 'node:vm';
+import { countdownScript, landingResponse } from '../src/landing.mjs';
+import { groupDay } from '../src/periods.mjs';
+
+const nextChange=runInNewContext(countdownScript+'\nnextChange');
 
 test('homepage renders round 24-hour graph instead of old interval cards',async()=>{
   const html=await (await landingResponse()).text();
@@ -17,8 +20,57 @@ test('homepage renders round 24-hour graph instead of old interval cards',async(
   assert.match(html,/power-time/);
   assert.match(html,/name="theme-color" content="#000000"/);
   assert.match(html,/id="outages"/);
-  assert.match(html,/id="off-total"/);
-  assert.match(html,/id="on-total"/);
+  assert.doesNotMatch(html,/Зі світлом|Без світла|id="(off|on)-total"/i);
+  assert.match(html,/id="change-time"/);
+  assert.match(html,/id="countdown" role="timer"/);
+});
+
+test('countdown changes direction at the scheduled minute and rounds up the final seconds',()=>{
+  const [on,off]=groupDay([{start:'14:30',end:'16:00'}]);
+  const at=iso=>new Date('2026-12-16T'+iso+'+02:00');
+  assert.deepEqual({...nextChange(on,null,at('13:05:23'))},
+    {at:'14:30',label:'Відключення',overnight:false,left:85});
+  assert.equal(nextChange(on,null,at('14:29:59')).left,1);
+  assert.deepEqual({...nextChange(off,null,at('14:30:00'))},
+    {at:'16:00',label:'Увімкнення',overnight:false,left:90});
+});
+
+test('midnight is a change only when the next day starts in a different state',()=>{
+  const now=new Date('2026-12-16T23:40:00+02:00');
+  const [on]=groupDay([]);
+  const off=groupDay([{start:'20:00',end:'24:00'}]).at(-1);
+  const next={periods:groupDay([{start:'00:00',end:'02:15'}])};
+  assert.deepEqual({...nextChange(on,next,now)},
+    {at:'00:00',label:'Відключення',overnight:true,left:20});
+  assert.deepEqual({...nextChange(off,next,now)},
+    {at:'02:15',label:'Увімкнення',overnight:true,left:155});
+  assert.equal(nextChange(on,{periods:groupDay([{start:'17:45',end:'18:00'}])},now).left,1085);
+});
+
+test('no countdown when tomorrow is unknown or contains no further change',()=>{
+  const now=new Date('2026-12-16T23:40:00+02:00');
+  for (const periods of [groupDay([]),groupDay([{start:'00:00',end:'24:00'}])]) {
+    assert.equal(nextChange(periods[0],null,now),null);
+    assert.equal(nextChange(periods[0],{periods},now),null);
+  }
+});
+
+test('an overnight restoration becomes a same-day change as soon as Kyiv reaches midnight',()=>{
+  const off=groupDay([{start:'20:00',end:'24:00'}]).at(-1);
+  const periods=groupDay([{start:'00:00',end:'02:15'}]);
+  const before=nextChange(off,{periods},new Date('2026-12-16T23:59:59+02:00'));
+  const after=nextChange(periods[0],null,new Date('2026-12-17T00:00:00+02:00'));
+  assert.equal(before.at,after.at);
+  assert.equal(before.overnight,true);
+  assert.equal(after.overnight,false);
+  assert.equal(after.left,135);
+});
+
+test('elapsed minutes reflect Kyiv clock changes across the night',()=>{
+  const [on]=groupDay([]);
+  const next={periods:groupDay([{start:'05:00',end:'06:00'}])};
+  assert.equal(nextChange(on,next,new Date('2025-03-29T23:00:00+02:00')).left,300);
+  assert.equal(nextChange(on,next,new Date('2025-10-25T23:00:00+03:00')).left,420);
 });
 
 test('24h dial respects minute-level schedule sectors and handles full-day arcs',async()=>{

@@ -3,6 +3,34 @@ import { settlements } from './settlements.mjs';
 import addressDirectory from './address-directory.json' with {type:'json'};
 import { pickerMarkup, pickerScript } from './location-picker.mjs';
 import { styles } from './web-theme.mjs';
+
+export const countdownScript = String.raw`
+  const minute = clock => Number(clock.slice(0,2))*60 + Number(clock.slice(3,5));
+  const kyivTimeFormat=new Intl.DateTimeFormat('en-GB',{
+    timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+  });
+  function kyivSeconds(at=new Date()) {
+    const parts=Object.fromEntries(kyivTimeFormat.formatToParts(at)
+      .filter(p=>p.type!=='literal').map(p=>[p.type,Number(p.value)]));
+    return parts.hour*3600+parts.minute*60+parts.second;
+  }
+
+  function nextChange(interval,followingDay,now=new Date()) {
+    const overnight=interval.end==='24:00';
+    const at=overnight ? followingDay?.periods.find(p=>p.state!==interval.state)?.start : interval.end;
+    if(!at)return null;
+    const label=interval.state==='scheduled_off'?'Увімкнення':'Відключення';
+    const target=minute(at);
+    const minutes=(overnight?1440:0)+target-Math.floor(kyivSeconds(now)/60);
+    // Check the projected Kyiv clock in case the UTC offset changes before the event.
+    const clockAfter=m=>Math.floor(kyivSeconds(new Date(now.getTime()+m*60000))/60);
+    const difference=clockAfter(minutes)-target;
+    const drift=difference-Math.round(difference/1440)*1440;
+    const left=drift && clockAfter(minutes-drift)===target ? minutes-drift : minutes;
+    return {label,at,overnight,left};
+  }
+`;
+
 const HTML = String.raw`<!doctype html>
 <html lang="uk">
 <head>
@@ -63,15 +91,17 @@ const HTML = String.raw`<!doctype html>
         <div class="status" id="status-card">
           <svg class="icon" aria-hidden="true"><use id="status-icon" href="#bulb"/></svg>
           <div id="dial-current"></div>
-          <div id="status" role="status"></div>
-          <div id="details"></div>
-          <span id="dial-queue" class="sr-only"></span>
+          <div id="status">Підчерга <span id="dial-queue"></span></div>
+          <span id="current-state" class="sr-only" role="status"></span>
         </div>
       </div>
       <div class="agenda">
-        <div class="summary">
-          <div class="metric"><span>Зі світлом</span><strong id="on-total"></strong></div>
-          <div class="metric"><span>Без світла</span><strong id="off-total"></strong></div>
+        <div id="change" hidden>
+          <div role="status">
+            <strong id="change-kind"></strong>
+            <time id="change-time"></time>
+          </div>
+          <div id="countdown" role="timer"></div>
         </div>
         <div id="outages" aria-label="Планові інтервали"></div>
       </div>
@@ -100,7 +130,7 @@ const HTML = String.raw`<!doctype html>
 (function () {
   'use strict';
   const el = id => document.getElementById(id);
-  const minute = clock => Number(clock.slice(0,2))*60 + Number(clock.slice(3,5));
+  ${countdownScript}
   const formatLength = minutes => {
     const h = Math.floor(minutes/60), m = minutes%60;
     if (!h && m) return m+' хв';
@@ -111,12 +141,14 @@ const HTML = String.raw`<!doctype html>
   const dates = new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'long',timeZone:'Europe/Kyiv'});
   const stamp = new Intl.DateTimeFormat('uk-UA',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Kyiv'});
   let tomorrow=false;
-  function scheduleDate() {
-    const date=kyivDate();
-    if(!tomorrow)return date;
+  function nextDate(date) {
     const day=new Date(date+'T12:00:00Z');
     day.setUTCDate(day.getUTCDate()+1);
     return day.toISOString().slice(0,10);
+  }
+  function scheduleDate() {
+    const today=kyivDate();
+    return tomorrow ? nextDate(today) : today;
   }
 
   function showSource(url) {
@@ -128,6 +160,7 @@ const HTML = String.raw`<!doctype html>
 
   function clearUnknown(message) {
     activeSchedule=null;
+    followingDay=undefined;
     el('available').hidden=true;
     el('empty').hidden=!selectedQueue;
     el('empty-title').textContent=message;
@@ -148,8 +181,8 @@ const HTML = String.raw`<!doctype html>
     }
   }
 
-  function validate(data) {
-    if(data.kind!=='schedule' || !(tomorrow ? data.state==='future_schedule' : ['scheduled_off','scheduled_on'].includes(data.state)))return false;
+  function validate(data, future=tomorrow) {
+    if(data.kind!=='schedule' || !(future ? data.state==='future_schedule' : ['scheduled_off','scheduled_on'].includes(data.state)))return false;
     if(!Array.isArray(data.periods) || data.periods.length<1)return false;
     let cursor=0;
     for(const p of data.periods) {
@@ -169,14 +202,46 @@ const HTML = String.raw`<!doctype html>
     return node;
   }
   const SVG_NS='http://www.w3.org/2000/svg';
-  const kyivTimeFormat=new Intl.DateTimeFormat('en-GB',{
-    timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
-  });
   let activeSchedule=null;
-  function kyivSeconds() {
-    const parts=Object.fromEntries(kyivTimeFormat.formatToParts(new Date())
-      .filter(p=>p.type!=='literal').map(p=>[p.type,Number(p.value)]));
-    return parts.hour*3600+parts.minute*60+parts.second;
+  let followingDay; // undefined until checked, null when no schedule is confirmed
+
+  // The last period can continue past midnight. Only a different state is a change.
+  async function loadFollowingDay(today,request) {
+    const date=nextDate(today.date);
+    const params=new URLSearchParams({queue:today.queue,date});
+    let verified=null;
+    try {
+      const response=await fetch('/api/v1/schedule?'+params,{cache:'no-store',signal:request.signal});
+      if(response.ok) {
+        const data=await response.json();
+        if(data.date===date && data.queue===today.queue && validate(data,true))verified=data;
+      }
+    } catch { /* Keep today's verified intervals if tomorrow is unavailable. */ }
+    if(request!==pending || today!==activeSchedule || today.date!==kyivDate())return;
+    followingDay=verified;
+    renderChange(today.periods.at(-1));
+  }
+
+  function renderChange(interval) {
+    const change=nextChange(interval,followingDay);
+    const kind=el('change-kind'),time=el('change-time'),timer=el('countdown');
+    time.hidden=timer.hidden=!change;
+    if(!change) {
+      let note='';
+      if(followingDay!==undefined)note=followingDay?'До кінця завтрашнього дня без змін':'До кінця дня без змін';
+      if(kind.textContent!==note)kind.textContent=note;
+      time.removeAttribute('datetime');
+      time.textContent=timer.textContent='';
+      return;
+    }
+    const {label,at,overnight,left}=change;
+    const date=overnight ? followingDay.date : activeSchedule.date;
+    const when=(overnight?'Завтра':'Сьогодні')+(at.startsWith('11:')?' об ':' о ')+at;
+    if(kind.textContent!==label)kind.textContent=label;
+    time.dateTime=date+'T'+at;
+    if(time.textContent!==when)time.textContent=when;
+    const parts=formatLength(left).split(/(\d+)/);
+    timer.replaceChildren('через ',...parts.map((part,i)=>i%2?makeNode('strong','',part):part));
   }
   function positionAt(mins,radius) {
     const a=(mins/1440*2*Math.PI)-Math.PI/2;
@@ -225,13 +290,14 @@ const HTML = String.raw`<!doctype html>
     }
     el('dial').setAttribute('aria-label','Круговий графік на '+el('day').textContent+', підчерга '+data.queue);
     el('dial-queue').textContent=data.queue;
+    el('dial-queue').hidden=tomorrow;
     el('dial-hand').style.display=tomorrow?'none':'';
+    el('change').hidden=tomorrow;
     if(tomorrow) {
       el('status-card').className='status';
       el('status-icon').setAttribute('href','#calendar');
       el('dial-current').textContent=data.queue;
-      el('status').textContent='Підчерга';
-      el('details').textContent=el('day').textContent;
+      el('current-state').textContent='';
     } else updateDialClock();
   }
   function updateDialClock() {
@@ -247,18 +313,21 @@ const HTML = String.raw`<!doctype html>
       minute(p.start)<=minuteNow && minuteNow<minute(p.end));
     if(!interval)return;
     const now=[Math.floor(seconds/3600),Math.floor(seconds/60)%60].map(n=>String(n).padStart(2,'0')).join(':');
-    if(el('dial-current').textContent!==now)el('dial-current').textContent=now;
+    const newMinute=el('dial-current').textContent!==now;
+    if(newMinute)el('dial-current').textContent=now;
     const index=activeSchedule.periods.indexOf(interval);
     const row=el('outages').children[index];
-    if(!row.hasAttribute('aria-current')) {
+    const newPeriod=!row.hasAttribute('aria-current');
+    if(newPeriod) {
       el('outages').querySelector('[aria-current]')?.removeAttribute('aria-current');
       row.setAttribute('aria-current','time');
       const off=interval.state==='scheduled_off';
       el('status-card').className='status '+(off?'off':'on');
       el('status-icon').setAttribute('href',off?'#unlit':'#bulb');
-      el('status').textContent=off?'Без світла':'Зі світлом';
-      el('details').textContent='За графіком до '+interval.end;
+      el('current-state').textContent=off?'Планове відключення':'Електропостачання за графіком';
+      if(interval.end==='24:00')loadFollowingDay(activeSchedule,pending);
     }
+    if(newMinute || newPeriod)renderChange(interval);
     const start=positionAt(minuteNow,156),end=positionAt(minuteNow,184);
     const hand=el('dial-hand-line'),dot=el('dial-hand-dot');
     hand.setAttribute('x1',start.x);hand.setAttribute('y1',start.y);
@@ -270,22 +339,16 @@ const HTML = String.raw`<!doctype html>
     activeSchedule=data;
     const list=el('outages');
     list.replaceChildren();
-    let offMinutes=0;
     for(const span of data.periods) {
       const off=span.state==='scheduled_off';
       const item=makeNode('div','segment '+(off?'off':'on'));
       const icon=svgElement('svg',{class:'icon','aria-hidden':'true'});
       icon.append(svgElement('use',{href:off?'#unlit':'#lit'}));
       const duration=minute(span.end)-minute(span.start);
-      if(off)offMinutes+=duration;
       const time=makeNode('span',off?'outage-time':'power-time');
       time.append(span.start,makeNode('span','range-dash','–'),span.end);
-      item.append(icon,makeNode('span','sr-only',off?'Без світла':'Зі світлом'),time,makeNode('span','duration',formatLength(duration)));
+      item.append(icon,makeNode('span','sr-only',off?'Відключення':'Електропостачання'),time,makeNode('span','duration',formatLength(duration)));
       list.append(item);
-    }
-    for(const [id,mins] of [['off-total',offMinutes],['on-total',1440-offMinutes]]) {
-      const label=formatLength(mins).split(' ');
-      el(id).replaceChildren(...label.map((part,i)=>i%2?makeNode('small','', ' '+part+' '):part));
     }
     drawDial(data);
     const time=data.checkedAt ? stamp.format(new Date(data.checkedAt)) : '';
@@ -327,10 +390,7 @@ const HTML = String.raw`<!doctype html>
       if(!selectedQueue)showOverview(null);
       else clearUnknown('Не вдалося оновити графік');
     } finally {
-      if(request===pending){
-        el('reload').disabled=false;
-        pending=null;
-      }
+      if(request===pending)el('reload').disabled=false;
     }
   }
   function setDay(next) {
