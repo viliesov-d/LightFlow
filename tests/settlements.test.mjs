@@ -20,6 +20,8 @@ test('settlement suggestions start at three letters and address lookup stays on 
   assert.match(html,/id="settlement-select" class="options" role="listbox"/);
   assert.match(html,/combobox\('settlement','settlement-select',3,/);
   assert.match(html,/id="queue-select"/);
+  assert.match(html,/id="queue-overview"/);
+  assert.match(html,/id="all-queues"/);
   assert.match(html,/id="street-search"/);
   assert.match(html,/id="house"/);
   assert.match(html,/id="use-address"/);
@@ -55,7 +57,25 @@ test('filtering distinguishes communities, two-queue villages and missing entrie
   assert.deepEqual(queues('Леськи','Леськівська'),['2.1','5.1']);
   assert.deepEqual(queues('Михайлівка','Михайлівська'),['6.2']);
   assert.deepEqual(queues('Михайлівка','Канівська'),['1.2']);
+  assert.deepEqual(queues('Мала Маньківка','Маньківська'),['5.2']);
+  assert.deepEqual(queues('Полствин','Степанецька'),['1.2']);
+  assert.deepEqual(queues('Веселий Хутір','Чорнобаївська'),['2.1']);
   assert.equal(queues('Оршанець','Черкаська'),undefined);
+});
+
+test('historical hints are distinct from official queues and never merge namesakes',()=>{
+  const codes=new Set(settlements.map(s=>s.id));
+  for(const [id,hints] of Object.entries(directory.suggestions)){
+    assert.ok(codes.has(id),id);
+    assert.equal(directory.places[id],undefined,id);
+    assert.ok(hints.length && hints.every(q=>QUEUES.includes(q)),id);
+    assert.equal(new Set(hints).size,hints.length);
+  }
+  const hints=(name,community)=>directory.suggestions[settlements.find(s=>s.name===name && s.community===community).id];
+  assert.deepEqual(hints('Скаливатка','Ватутінська'),['1.1']);
+  assert.deepEqual(hints('Драбове-Барятинське','Драбівська'),['3.1','6.1']);
+  assert.deepEqual(hints('Тарасівка','Тальнівська'),['1.2']);
+  assert.equal(hints('Тарасівка','Шевченківська'),undefined);
 });
 
 test('house lookup preserves fractions, ranges, suffixes and conflicting matches',()=>{

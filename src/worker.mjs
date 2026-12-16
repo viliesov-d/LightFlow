@@ -293,7 +293,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch} = {}) {
       if (!env?.SCHEDULES) return jsonResponse({error: 'storage_not_configured'}, 503);
 
       const queue = url.searchParams.get('queue') ?? QUEUE;
-      if (!QUEUES.includes(queue)) return jsonResponse({error:'invalid_queue', allowed:QUEUES}, 400);
+      if (queue !== 'all' && !QUEUES.includes(queue)) return jsonResponse({error:'invalid_queue', allowed:QUEUES}, 400);
       const today = kyivClock(at).date;
       const date = url.searchParams.get('date') ?? today;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -305,8 +305,12 @@ export function createWorker({now = () => new Date(), fetcher = fetch} = {}) {
 
       try {
         const stored = await env.SCHEDULES.get(keyFor(date), 'json');
-        const record = stored?.byQueue?.[queue] ?? (queue === QUEUE ? stored : null);
-        return jsonResponse(viewSchedule(record, date, at, queue));
+        const scheduleFor = q => viewSchedule(stored?.byQueue?.[q] ?? (q === QUEUE ? stored : null), date, at, q);
+        if (queue === 'all') {
+          const queues = Object.fromEntries(QUEUES.map(q=>[q,scheduleFor(q).outages]));
+          return jsonResponse({date,queues});
+        }
+        return jsonResponse(scheduleFor(queue));
       } catch (error) {
         console.error('LightFlow KV read failed', String(error));
         return jsonResponse({error: 'storage_unavailable'}, 503);
