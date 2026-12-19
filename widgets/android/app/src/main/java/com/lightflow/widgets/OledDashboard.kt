@@ -251,7 +251,7 @@ internal class OledDashboard(
         agenda.addView(line(), LinearLayout.LayoutParams(-1, dp(1)))
         val row = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(52)
+            minimumHeight = dp(52)
             if (current) setBackgroundColor(surface)
             setPadding(dp(4), dp(7), dp(4), dp(7))
         }
