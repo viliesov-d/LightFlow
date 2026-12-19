@@ -1,7 +1,7 @@
 function searchField(id, label, listId) {
   return `<div class="field">
     <div class="control">
-      ${id==='settlement'?'<svg class="icon" aria-hidden="true"><use href="#pin"/></svg>':''}
+      ${id==='settlement'?'<svg class="icon" aria-hidden="true"><use href="#search"/></svg>':''}
       <input id="${id}-search" type="search" role="combobox" autocomplete="off" spellcheck="false"
         aria-label="${label}" aria-autocomplete="list" aria-expanded="false" aria-controls="${listId}"
         aria-describedby="${id}-hint" placeholder="${label}">
@@ -14,9 +14,31 @@ function searchField(id, label, listId) {
   </div>`;
 }
 
+// Echo the hour marks of the LightFlow dial without showing a sample schedule.
+const ticks = Array.from({length:60},(_,i)=>{
+  const major = i%5===0;
+  return `<path d="M60 5v${major?10:5}" transform="rotate(${i*6} 60 60)" stroke="${major?'#86868b':'#454548'}"/>`;
+}).join('');
+
+export const locationMarkup = `
+  <div class="location-content">
+    <svg class="locator" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <g stroke-width="1.6" stroke-linecap="round">${ticks}</g>
+      <path d="M60 5v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path fill="currentColor" fill-rule="evenodd" d="M60 31a24 24 0 0 0-24 24c0 16.8 18.7 33.4 22.5 36.4a2.4 2.4 0 0 0 3 0C65.3 88.4 84 71.8 84 55a24 24 0 0 0-24-24Zm0 9h11L61 52h11L53 69l6-13H49Z"/>
+    </svg>
+    <h1 id="location-title">Де ви живете?</h1>
+    <p id="region">Черкаська область</p>
+    ${searchField('settlement','Місто, селище чи село','settlement-select')}
+  </div>`;
+
 export const pickerMarkup = `
   <div class="pick-row">
-    ${searchField('settlement','Місто чи село','settlement-select')}
+    <button id="change-place" type="button" aria-controls="location-screen">
+      <svg class="icon" aria-hidden="true"><use href="#pin"/></svg>
+      <span id="place-name"></span>
+      <span id="edit-place">Змінити</span>
+    </button>
     <div class="queue-field">
       <label for="queue-select">Підчерга</label>
       <span id="queue-value" aria-hidden="true"></span>
@@ -165,14 +187,19 @@ export const pickerScript = String.raw`
       else suggest();
     });
     input.addEventListener('keydown',event=>{
-      if (event.key==='Escape') {
+      if (event.key==='Escape' && !list.hidden) {
         event.preventDefault();
+        event.stopPropagation();
         close();
         return;
       }
       if (event.key==='Enter' && !list.hidden) {
         event.preventDefault();
-        pick(items[Math.max(0,active)]);
+        if (active<0 && id==='settlement' && items.length>1) {
+          const exact = items.filter(item=>searchKey(item.name)===searchKey(input.value));
+          if (exact.length!==1) return;
+          pick(exact[0]);
+        } else pick(items[Math.max(0,active)]);
         return;
       }
       if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
@@ -199,6 +226,9 @@ export const pickerScript = String.raw`
     return {setValue};
   }
 
+  const home = el('home');
+  const locationScreen = el('location-screen');
+  const cancelLocation = el('cancel-location');
   const queueSelect = el('queue-select');
   const house = el('house');
   const addressToggle = el('address-toggle');
@@ -224,7 +254,9 @@ export const pickerScript = String.raw`
     const streets = placeData(place)?.streets || {};
     return Object.keys(streets).map(name=>({name,entries:streets[name]}));
   },selectStreet);
-  const placeBox = combobox('settlement','settlement-select',3,()=>places,choosePlace);
+  const placeBox = combobox('settlement','settlement-select',3,()=>places,item=>{
+    if (item) leavePicker(item);
+  });
 
   function setExpanded(open) {
     el('address-fields').hidden = !open;
@@ -287,9 +319,7 @@ export const pickerScript = String.raw`
   });
   addressToggle.addEventListener('click',()=>{
     if (!place) {
-      addressRequested = true;
-      el('settlement-search').focus();
-      el('settlement-search').select();
+      startChange(true);
       return;
     }
     setExpanded(el('address-fields').hidden);
@@ -297,6 +327,8 @@ export const pickerScript = String.raw`
   });
 
   function renderPlace() {
+    el('place-name').textContent = place?.name || 'Обрати місце';
+    el('edit-place').hidden = !place;
     const queues = queuesFor(place);
     const data = placeData(place);
     const hasStreets = data && Object.keys(data.streets).length>0;
@@ -359,13 +391,16 @@ export const pickerScript = String.raw`
   el('compare-again').addEventListener('click',()=>changeQueue(''));
   el('all-queues').addEventListener('click',()=>choosePlace(place,!manual));
 
+  function autoQueue(item) {
+    const data = placeData(item);
+    return data?.queues.length===1 && !data.note ? data.queues[0] : '';
+  }
+
   function choosePlace(item, useManual=false) {
     place = item;
     manual = useManual;
-    const queues = queuesFor(place);
-    const queue = place ? (queues.length===1 && !placeData(place).note ? queues[0] : '') : selectedQueue || '1.1';
     renderPlace();
-    changeQueue(queue);
+    changeQueue(manual ? '' : autoQueue(place));
   }
 
   function updateQueueLabel() {
@@ -382,11 +417,14 @@ export const pickerScript = String.raw`
   function changeQueue(queue) {
     if (queue && !queuesFor(place).includes(queue)) return;
     selectedQueue = queue;
-    try {
-      localStorage.setItem('lightflow.settlement',place?.id || '');
-      localStorage.setItem('lightflow.queue',selectedQueue);
-    } catch {}
+    if (place) {
+      try {
+        localStorage.setItem('lightflow.settlement',place.id);
+        localStorage.setItem('lightflow.queue',selectedQueue);
+      } catch {}
+    }
     const url = new URL(location.href);
+    if (url.hash==='#settlement-search') url.hash='';
     if (selectedQueue) url.searchParams.set('queue',selectedQueue);
     else url.searchParams.delete('queue');
     try { history.replaceState(null,'',url); } catch {}
@@ -402,6 +440,63 @@ export const pickerScript = String.raw`
     }
     changeQueue(queueSelect.value);
   });
+
+  function showPicker(changing) {
+    pending?.abort();
+    pending = null;
+    home.hidden = true;
+    locationScreen.hidden = false;
+    cancelLocation.hidden = !changing;
+    placeBox.setValue('');
+  }
+
+  function startChange(findAddress=false) {
+    addressRequested = findAddress;
+    // One temporary history entry lets the phone's Back gesture cancel the search.
+    try { history.pushState({lightflowPicker:true},''); } catch {}
+    showPicker(true);
+    window.scrollTo(0,0);
+    el('settlement-search').focus();
+  }
+
+  function finishPicker(item) {
+    locationScreen.hidden = true;
+    home.hidden = false;
+    window.scrollTo(0,0);
+    if (item && item.id!==place?.id) {
+      tomorrow = false;
+      choosePlace(item);
+    } else {
+      addressRequested = false;
+      load();
+    }
+    if (!item) el('change-place').focus({preventScroll:true});
+    else if (!el('address-fields').hidden) el('street-search').focus();
+    else home.focus({preventScroll:true});
+  }
+
+  let chosenPlace = null;
+  function leavePicker(item) {
+    if (!cancelLocation.hidden && history.state?.lightflowPicker) {
+      chosenPlace = item;
+      history.back();
+    } else finishPicker(item);
+  }
+  el('change-place').addEventListener('click',()=>startChange());
+  cancelLocation.addEventListener('click',()=>leavePicker(null));
+  locationScreen.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && !cancelLocation.hidden) leavePicker(null);
+  });
+  window.addEventListener('popstate',event=>{
+    if (event.state?.lightflowPicker) {
+      showPicker(true);
+      el('settlement-search').focus();
+    } else if (!locationScreen.hidden && !cancelLocation.hidden) {
+      finishPicker(chosenPlace);
+      chosenPlace = null;
+    }
+  });
+
   const requestedQueue = new URLSearchParams(location.search).get('queue');
   let savedQueue;
   try {
@@ -409,17 +504,19 @@ export const pickerScript = String.raw`
     place = places.find(item=>item.id===id) || null;
     savedQueue = localStorage.getItem('lightflow.queue');
   } catch {}
-  if (placeData(place) && validQueues.includes(savedQueue) && !placeData(place).queues.includes(savedQueue)
-      && (!requestedQueue || requestedQueue===savedQueue)) manual = true;
+
+  // A shared schedule can be viewed without a profile. A stored queue alone is not a location.
   if (validQueues.includes(requestedQueue)) {
-    if (!queuesFor(place).includes(requestedQueue) || (!placeData(place) && savedQueue!==requestedQueue)) place = null;
+    if (requestedQueue!==savedQueue) place = null;
     selectedQueue = requestedQueue;
-  } else {
-    const choices = queuesFor(place);
-    if (choices.includes(savedQueue)) selectedQueue = savedQueue;
-    else if (!place || (choices.length===1 && !placeData(place).note)) selectedQueue = choices[0];
+  } else if (place) {
+    selectedQueue = validQueues.includes(savedQueue) ? savedQueue : autoQueue(place);
   }
-  placeBox.setValue(place?.name || '');
-  renderPlace();
-  updateQueueLabel();
+  if (place || selectedQueue) {
+    manual = !!(placeData(place) && selectedQueue && !placeData(place).queues.includes(selectedQueue));
+    renderPlace();
+    updateQueueLabel();
+    if (history.state?.lightflowPicker) showPicker(true);
+    else home.hidden = false;
+  } else showPicker(false);
 `;
