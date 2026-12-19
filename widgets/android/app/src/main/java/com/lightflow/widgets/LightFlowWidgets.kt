@@ -19,6 +19,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.RemoteViews
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -215,6 +220,26 @@ private object Renderer {
     }
 }
 
+private fun fetchSchedule(queue: String): Schedule? = try {
+    val connection = (URL(API + "?queue=" + queue).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 12000
+        readTimeout = 12000
+        requestMethod = "GET"
+        useCaches = false
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        if (connection.responseCode != 200) null
+        else connection.inputStream.bufferedReader().use { reader ->
+            parseSchedule(reader.readText(), queue)
+        }
+    } finally {
+        connection.disconnect()
+    }
+} catch (_: Exception) {
+    null
+}
+
 /**
  * WorkManager performs HTTPS requests away from the broadcast receiver/main thread.
  * No JSON data or schedule is saved on disk.
@@ -222,25 +247,7 @@ private object Renderer {
 class RefreshWorker(context: Context, params: WorkerParameters): Worker(context, params) {
     override fun doWork(): Result {
         val queue = QueueSettings.selected(applicationContext)
-        val schedule = try {
-            val connection = (URL(API + "?queue=" + queue).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 12000
-                requestMethod = "GET"
-                useCaches = false
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                if (connection.responseCode != 200) null
-                else connection.inputStream.bufferedReader().use { reader ->
-                    parseSchedule(reader.readText(), queue)
-                }
-            } finally {
-                connection.disconnect()
-            }
-        } catch (_: Exception) {
-            null
-        }
+        val schedule = fetchSchedule(queue)
         if (QueueSettings.selected(applicationContext) != queue) return Result.success()
         Renderer.render(applicationContext, schedule)
         WidgetClock.schedule(applicationContext)
@@ -521,27 +528,139 @@ class WidgetClockReceiver : BroadcastReceiver() {
 }
 
 class OpenSiteActivity : Activity() {
+    private lateinit var queueButton: Button
+    private lateinit var summary: TextView
+    private lateinit var hours: TextView
+    private lateinit var refreshButton: Button
+    private var request = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private val periodicReload = object : Runnable {
+        override fun run() {
+            loadSchedule()
+            handler.postDelayed(this, 5 * 60 * 1000L)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.parseColor("#101925"))
+            addView(layout)
+            setOnApplyWindowInsetsListener { view, insets ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                } else if (Build.VERSION.SDK_INT >= 28) {
+                    @Suppress("DEPRECATION")
+                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                }
+                insets
+            }
+        }
+        fun label(value: String, size: Float) = TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(Color.WHITE)
+            setPadding(0, pad / 3, 0, pad / 3)
+            layout.addView(this)
+        }
+        fun button(value: String, action: () -> Unit) = Button(this).apply {
+            isAllCaps = false
+            text = value
+            setOnClickListener { action() }
+            layout.addView(this)
+        }
+
+        label("LightFlow", 29f).apply {
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }
+        label("Черкаська область · Графік на сьогодні", 16f)
+        queueButton = button("") { chooseQueue() }
+        summary = label("", 21f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        hours = label("", 17f)
+        refreshButton = button("Оновити графік") { loadSchedule() }
+        button("Знайти підчергу за адресою") { openLink(Uri.parse(SITE + "#settlement-search")) }
+        button("Графік на сайті LightFlow") { openLink(Uri.parse(QueueSettings.site(this))) }
+        button("Політика конфіденційності") {
+            AlertDialog.Builder(this)
+                .setTitle("Конфіденційність LightFlow")
+                .setMessage(getString(R.string.privacy_summary))
+                .setPositiveButton("Закрити", null)
+                .show()
+        }
+        label("Неофіційний застосунок. Графік не підтверджує фактичну наявність світла.", 14f)
+        setContentView(scroll)
+        scroll.requestApplyInsets()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        periodicReload.run()
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(periodicReload)
+        request++
+        super.onStop()
+    }
+
+    private fun chooseQueue() {
         val queues = QueueSettings.queues
         var selected = queues.indexOf(QueueSettings.selected(this)).coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("Підчерга для всіх віджетів")
+            .setTitle("Підчерга для застосунку та віджетів")
             .setSingleChoiceItems(queues.toTypedArray(), selected) { _, which -> selected = which }
             .setPositiveButton("Зберегти") { _, _ ->
                 QueueSettings.save(this, queues[selected])
                 RefreshWorker.refreshAfterQueueChange(this)
-                finish()
+                loadSchedule()
             }
-            .setNeutralButton("Знайти за адресою") { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SITE + "#settlement-search")))
-                finish()
-            }
-            .setNegativeButton("Відкрити LightFlow") { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(QueueSettings.site(this))))
-                finish()
-            }
-            .setOnCancelListener { finish() }
+            .setNegativeButton("Скасувати", null)
             .show()
+    }
+
+    private fun loadSchedule() {
+        val queue = QueueSettings.selected(this)
+        val token = ++request
+        queueButton.text = "Підчерга $queue"
+        summary.text = "Оновлюємо графік…"
+        hours.text = ""
+        refreshButton.isEnabled = false
+        Thread {
+            val schedule = fetchSchedule(queue)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || token != request) return@runOnUiThread
+                refreshButton.isEnabled = true
+                val now = ZonedDateTime.now(KYIV)
+                val minute = now.hour * 60 + now.minute
+                val current = schedule?.periods?.firstOrNull {
+                    minute >= (minutes(it.start) ?: 1440) && minute < (minutes(it.end) ?: 0)
+                }
+                if (schedule == null || current == null) {
+                    summary.text = "Графік недоступний"
+                    hours.text = "Не вдалося отримати актуальні дані. Спробуй оновити графік."
+                } else {
+                    summary.text = if (current.off) "За графіком: відключення" else "За графіком: світло є"
+                    val outages = schedule.periods.filter { it.off }
+                    hours.text = if (outages.isEmpty()) "На сьогодні відключень не заплановано."
+                    else "Планові відключення:\n" + outages.joinToString("\n") { "${it.start}–${it.end}" }
+                }
+            }
+        }.start()
+    }
+
+    private fun openLink(uri: Uri) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(this, "Немає браузера для відкриття посилання", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 }

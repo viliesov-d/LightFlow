@@ -9,6 +9,8 @@ on:
     paths:
       - 'widgets/android/**'
       - '.github/workflows/android-apk.yml'
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,9 +31,23 @@ jobs:
           gradle-version: '9.1.0'
       - name: Assemble installable debug APK
         working-directory: widgets/android
-        run: gradle --no-daemon --stacktrace assembleDebug
+        run: gradle --no-daemon --stacktrace assembleDebug bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: LightFlow-Android-debug-APK
           path: widgets/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - name: Check that the Play candidate does not package native libraries
+        run: |
+          python3 - <<'PYTHON'
+          from zipfile import ZipFile
+          path = 'widgets/android/app/build/outputs/bundle/release/app-release.aab'
+          with ZipFile(path) as bundle:
+              assert not any(name.endswith('.so') for name in bundle.namelist())
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LightFlow-Android-unsigned-AAB
+          path: widgets/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
           retention-days: 14

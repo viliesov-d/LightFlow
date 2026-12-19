@@ -80,6 +80,6 @@ test('horizontal widget is absent from all active picker resources',()=>{
 
 test('version updated to distinguish new install from stale launcher records',()=>{
   const gradle=readFileSync('widgets/android/app/build.gradle.kts','utf8');
-  assert.match(gradle,/versionName = "0\.5\.2"/);
-  assert.match(gradle,/versionCode = 10/);
+  assert.match(gradle,/versionName = "0\.6\.0"/);
+  assert.match(gradle,/versionCode = 11/);
 });
