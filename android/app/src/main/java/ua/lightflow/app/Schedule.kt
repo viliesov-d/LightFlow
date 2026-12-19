@@ -1,5 +1,6 @@
 package ua.lightflow.app
 
+import android.net.Network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -34,7 +35,8 @@ data class Period(val start: String, val end: String, val off: Boolean) {
 }
 
 data class Day(val periods: List<Period>, val checked: Instant, val source: String) {
-    fun fresh(at: Instant) = Duration.between(checked, at).seconds in -60..1200
+    val expiresAt get() = checked.plusSeconds(1201)
+    fun fresh(at: Instant) = !at.isBefore(checked.minusSeconds(60)) && at.isBefore(expiresAt)
     fun current(now: ZonedDateTime) = periods.first { now.hour * 60 + now.minute in it.from until it.to }
 }
 
@@ -77,11 +79,15 @@ fun parseDay(raw: String, date: LocalDate, queue: String, now: ZonedDateTime): D
     return Day(periods, Instant.parse(json.getString("checkedAt")), source).takeIf { it.fresh(now.toInstant()) }
 }
 
-data class Schedule(val date: LocalDate, val queue: String, val today: Day?, val tomorrow: Day?)
+data class Schedule(
+    val date: LocalDate, val queue: String, val today: Day?, val tomorrow: Day?,
+    val todayError: Exception? = null
+)
 
-private suspend fun request(date: LocalDate, queue: String) = withContext(Dispatchers.IO) {
+private suspend fun request(date: LocalDate, queue: String, network: Network? = null) = withContext(Dispatchers.IO) {
     require(queue in queues || queue == "all")
-    val connection = URL("$API?queue=$queue&date=$date").openConnection() as HttpURLConnection
+    val url = URL("$API?queue=$queue&date=$date")
+    val connection = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
     try {
         connection.connectTimeout = 6500
         connection.readTimeout = 8500
@@ -90,17 +96,18 @@ private suspend fun request(date: LocalDate, queue: String) = withContext(Dispat
     } finally { connection.disconnect() }
 }
 
-suspend fun download(queue: String, date: LocalDate): Schedule = coroutineScope {
+suspend fun download(queue: String, date: LocalDate, network: Network? = null): Schedule = coroutineScope {
     fun get(day: LocalDate) = async {
-        try { parseDay(request(day, queue), day, queue, ZonedDateTime.now(kyiv)) }
+        try { Result.success(parseDay(request(day, queue, network), day, queue, ZonedDateTime.now(kyiv))) }
         catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            null
+            Result.failure<Day?>(error)
         }
     }
     val a = get(date)
     val b = get(date.plusDays(1))
-    Schedule(date, queue, a.await(), b.await())
+    val today = a.await()
+    Schedule(date, queue, today.getOrNull(), b.await().getOrNull(), today.exceptionOrNull() as? Exception)
 }
 
 suspend fun overview(date: LocalDate): Map<String, String> {

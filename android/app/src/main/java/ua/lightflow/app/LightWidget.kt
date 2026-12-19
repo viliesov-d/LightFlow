@@ -8,8 +8,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
+import android.os.Build
+import android.util.Log
 import android.widget.RemoteViews
 import androidx.work.*
+import java.io.IOException
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
@@ -97,45 +100,91 @@ fun widgetViews(context: Context, schedule: Schedule?, now: ZonedDateTime): Remo
     }
 }
 
+// The launcher owns the image. Remember only how long it can still be shown.
+internal data class WidgetDisplay(val queue: String, val shownAt: Long, val expiresAt: Long) {
+    fun canKeep(selected: String, now: Long, result: Schedule?): Boolean =
+        selected == queue && now in shownAt until expiresAt &&
+            (result == null || result.todayError is IOException)
+}
+
+internal fun Schedule.widgetDisplay(now: ZonedDateTime): WidgetDisplay? {
+    if (date != now.toLocalDate()) return null
+    val day = today?.takeIf { it.fresh(now.toInstant()) } ?: return null
+    val current = day.current(now)
+    val end = date.atStartOfDay().plusMinutes(current.to.toLong()).atZone(kyiv).toInstant()
+    var until = minOf(end, day.expiresAt)
+    if (tomorrow != null && tomorrow.fresh(now.toInstant()) && change(current, day, null, now) == null) {
+        until = minOf(until, tomorrow.expiresAt)
+    }
+    return WidgetDisplay(queue, now.toInstant().toEpochMilli(), until.toEpochMilli())
+}
+
+private val Context.displayPrefs get() = getSharedPreferences("widget_display", Context.MODE_PRIVATE)
+
+@Synchronized
 fun Context.updateWidget(schedule: Schedule?) {
     val ids = widgetIds()
-    if (ids.isEmpty() || schedule != null && schedule.queue != selected) return
+    val queue = selected
+    if (ids.isEmpty() || schedule != null && schedule.queue != queue) return
     val now = ZonedDateTime.now(kyiv)
-    AppWidgetManager.getInstance(this).updateAppWidget(ids,widgetViews(this,schedule,now))
-    val today = schedule?.today ?: return
-    val end = today.current(now).to
-    val at = now.toLocalDate().atStartOfDay().plusMinutes(end.toLong()).atZone(kyiv)
-    if (at.isAfter(now)) getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-        AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), alarmIntent())
+    val prefs = displayPrefs
+    val previous = WidgetDisplay(prefs.getString("queue", "").orEmpty(),
+        prefs.getLong("shownAt", 0), prefs.getLong("until", 0))
+    val alarms = getSystemService(AlarmManager::class.java)
+    if (previous.canKeep(queue, now.toInstant().toEpochMilli(), schedule)) {
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, previous.expiresAt, alarmIntent())
+        return
+    }
+    val display = schedule?.widgetDisplay(now)
+    AppWidgetManager.getInstance(this).updateAppWidget(ids, widgetViews(this, schedule, now))
+    if (display == null) {
+        prefs.edit().clear().apply()
+        alarms.cancel(alarmIntent())
+    } else {
+        prefs.edit().putString("queue", queue).putLong("shownAt", display.shownAt)
+            .putLong("until", display.expiresAt).apply()
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, display.expiresAt, alarmIntent())
+    }
 }
+
+private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
 class RefreshWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result {
         val queue = applicationContext.selected
         if (queue !in queues || applicationContext.widgetIds().isEmpty()) return Result.success()
-        val schedule = download(queue,ZonedDateTime.now(kyiv).toLocalDate())
+        val connection = if (Build.VERSION.SDK_INT >= 28) network else null
+        val schedule = download(queue, ZonedDateTime.now(kyiv).toLocalDate(), connection)
         applicationContext.updateWidget(schedule)
+        val outcome = schedule.today?.checked ?: schedule.todayError?.javaClass?.simpleName ?: "unconfirmed"
+        Log.i("LightFlowWidget", "Refresh: $outcome, jobNetwork=${connection != null}, attempt=$runAttemptCount")
         return if (schedule.today == null && runAttemptCount < 2) Result.retry() else Result.success()
     }
 }
 
 class LightWidget: AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        context.updateWidget(null)
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC,ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<RefreshWorker>(15,TimeUnit.MINUTES)
-                .setInitialDelay(15,TimeUnit.MINUTES).build())
+        if (ids.isEmpty()) return
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(connected).setInitialDelay(15, TimeUnit.MINUTES).build())
         refresh(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context,intent)
-        if (intent.action in listOf(BOUNDARY,Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED)) refresh(context)
+        super.onReceive(context, intent)
+        when (intent.action) {
+            Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_BOOT_COMPLETED ->
+                onUpdate(context, AppWidgetManager.getInstance(context), context.widgetIds())
+            BOUNDARY, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> refresh(context)
+        }
     }
 
     private fun refresh(context: Context) {
-        if (context.widgetIds().isNotEmpty()) WorkManager.getInstance(context).enqueueUniqueWork(
-            IMMEDIATE,ExistingWorkPolicy.REPLACE,OneTimeWorkRequestBuilder<RefreshWorker>().build())
+        if (context.widgetIds().isEmpty()) return
+        context.updateWidget(null)
+        WorkManager.getInstance(context).enqueueUniqueWork(IMMEDIATE, ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(connected).build())
     }
 
     override fun onDisabled(context: Context) {
@@ -143,5 +192,6 @@ class LightWidget: AppWidgetProvider() {
         work.cancelUniqueWork(PERIODIC)
         work.cancelUniqueWork(IMMEDIATE)
         context.getSystemService(AlarmManager::class.java).cancel(context.alarmIntent())
+        context.displayPrefs.edit().clear().apply()
     }
 }
