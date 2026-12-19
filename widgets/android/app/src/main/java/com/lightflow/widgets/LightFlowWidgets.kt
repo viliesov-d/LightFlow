@@ -19,11 +19,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.view.WindowInsets
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.RemoteViews
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -56,7 +51,7 @@ private const val ACTION_CLOCK = "com.lightflow.widgets.ACTION_CLOCK_TICK"
 private val KYIV: ZoneId = ZoneId.of("Europe/Kyiv")
 
 internal data class Period(val start: String, val end: String, val off: Boolean)
-internal data class Schedule(val periods: List<Period>, val checkedAt: Instant, val queue: String)
+internal data class Schedule(val periods: List<Period>, val checkedAt: Instant, val queue: String, val date: LocalDate)
 private object QueueSettings {
     val queues = (1..6).flatMap { listOf("$it.1", "$it.2") }
     private fun prefs(context: Context) = context.getSharedPreferences("lightflow_settings", Context.MODE_PRIVATE)
@@ -76,12 +71,14 @@ internal fun minutes(text: String): Int? {
 }
 
 /** The API must be fresh, date-scoped, and cover 00:00 to 24:00 without gaps. */
-private fun parseSchedule(raw: String, expectedQueue: String): Schedule? {
+private fun parseSchedule(raw: String, expectedQueue: String, date: LocalDate): Schedule? {
     val data = JSONObject(raw)
     if (data.optString("queue") != expectedQueue) return null
     if (data.optString("kind") != "schedule") return null
-    if (data.optString("state") !in listOf("scheduled_off", "scheduled_on")) return null
-    if (data.optString("date") != LocalDate.now(KYIV).toString()) return null
+    val states = if (date == LocalDate.now(KYIV)) listOf("scheduled_off", "scheduled_on")
+                 else listOf("future_schedule")
+    if (data.optString("state") !in states) return null
+    if (data.optString("date") != date.toString()) return null
 
     val checked = try { Instant.parse(data.getString("checkedAt")) }
     catch (_: Exception) { return null }
@@ -105,7 +102,7 @@ private fun parseSchedule(raw: String, expectedQueue: String): Schedule? {
         cursor = b
     }
     if (cursor != 1440) return null
-    return Schedule(periods, checked, expectedQueue)
+    return Schedule(periods, checked, expectedQueue, date)
 }
 
 /** Widget taps are delivered directly to our app; they never launch a browser. */
@@ -220,8 +217,8 @@ private object Renderer {
     }
 }
 
-private fun fetchSchedule(queue: String): Schedule? = try {
-    val connection = (URL(API + "?queue=" + queue).openConnection() as HttpURLConnection).apply {
+private fun fetchSchedule(queue: String, date: LocalDate): Schedule? = try {
+    val connection = (URL(API + "?queue=" + queue + "&date=" + date).openConnection() as HttpURLConnection).apply {
         connectTimeout = 12000
         readTimeout = 12000
         requestMethod = "GET"
@@ -231,7 +228,7 @@ private fun fetchSchedule(queue: String): Schedule? = try {
     try {
         if (connection.responseCode != 200) null
         else connection.inputStream.bufferedReader().use { reader ->
-            parseSchedule(reader.readText(), queue)
+            parseSchedule(reader.readText(), queue, date)
         }
     } finally {
         connection.disconnect()
@@ -247,11 +244,27 @@ private fun fetchSchedule(queue: String): Schedule? = try {
 class RefreshWorker(context: Context, params: WorkerParameters): Worker(context, params) {
     override fun doWork(): Result {
         val queue = QueueSettings.selected(applicationContext)
-        val schedule = fetchSchedule(queue)
+        val date = LocalDate.now(KYIV)
+        val schedule = fetchSchedule(queue, date)
         if (QueueSettings.selected(applicationContext) != queue) return Result.success()
-        Renderer.render(applicationContext, schedule)
+        val clock = ZonedDateTime.now(KYIV)
+        val today = schedule?.takeIf { it.date == clock.toLocalDate() }
+        Renderer.render(applicationContext, today)
         WidgetClock.schedule(applicationContext)
-        scheduleNextBoundary(applicationContext, schedule)
+        scheduleNextBoundary(applicationContext, today)
+        if (QuickStatusWidget.hasWidgets(applicationContext)) {
+            val minute = clock.hour * 60 + clock.minute
+            val remaining = today?.periods.orEmpty().dropWhile { (minutes(it.end) ?: 0) <= minute }
+            val tomorrow = if (remaining.isNotEmpty() && remaining.all { it.off == remaining.first().off }) {
+                fetchSchedule(queue, date.plusDays(1))
+            } else null
+            if (QueueSettings.selected(applicationContext) != queue) return Result.success()
+            val now = ZonedDateTime.now(KYIV)
+            val current = today?.takeIf { it.date == now.toLocalDate() }
+                ?: tomorrow?.takeIf { it.date == now.toLocalDate() }
+            QuickStatusWidget.render(applicationContext, current,
+                tomorrow?.takeIf { it.date == now.toLocalDate().plusDays(1) }, now)
+        }
         return Result.success()
     }
 
@@ -270,6 +283,7 @@ class RefreshWorker(context: Context, params: WorkerParameters): Worker(context,
 
         fun refreshAfterQueueChange(context: Context) {
             Renderer.render(context, null)
+            QuickStatusWidget.render(context, null, null, ZonedDateTime.now(KYIV))
             workManager(context).enqueueUniqueWork("LightFlowQueueChanged",
                 ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RefreshWorker>().build())
         }
@@ -298,13 +312,11 @@ class RefreshWorker(context: Context, params: WorkerParameters): Worker(context,
             val currentMinutes = clock.hour * 60 + clock.minute
             val next = schedule.periods.mapNotNull { minutes(it.end) }
                 .firstOrNull { it > currentMinutes && it < 1440 }
-            if (next == null) {
-                manager.cancelUniqueWork(BOUNDARY_WORK)
-                return
+            val target = if (next == null) {
+                clock.toLocalDate().plusDays(1).atStartOfDay(KYIV).toInstant().plusSeconds(5)
+            } else {
+                clock.toLocalDate().atTime(next / 60, next % 60).atZone(KYIV).toInstant().plusSeconds(5)
             }
-            val target = LocalDate.now(KYIV)
-                .atTime(next / 60, next % 60)
-                .atZone(KYIV).toInstant().plusSeconds(5)
             val delay = Duration.between(Instant.now(), target).toMillis().coerceAtLeast(1000L)
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
@@ -316,7 +328,7 @@ class RefreshWorker(context: Context, params: WorkerParameters): Worker(context,
             val small = manager.getAppWidgetIds(ComponentName(context, SmallWidgetProvider::class.java))
             val large = manager.getAppWidgetIds(ComponentName(context, LargeWidgetProvider::class.java))
             val compact = manager.getAppWidgetIds(ComponentName(context, CompactDialWidgetProvider::class.java))
-            if (small.isEmpty() && large.isEmpty() && compact.isEmpty()) {
+            if (small.isEmpty() && large.isEmpty() && compact.isEmpty() && !QuickStatusWidget.hasWidgets(context)) {
                 workManager(context).cancelUniqueWork(PERIODIC_WORK)
                 workManager(context).cancelUniqueWork(BOUNDARY_WORK)
                 WidgetClock.cancel(context)
@@ -528,10 +540,8 @@ class WidgetClockReceiver : BroadcastReceiver() {
 }
 
 class OpenSiteActivity : Activity() {
-    private lateinit var queueButton: Button
-    private lateinit var summary: TextView
-    private lateinit var hours: TextView
-    private lateinit var refreshButton: Button
+    private lateinit var dashboard: OledDashboard
+    private var displayed: List<Schedule> = emptyList()
     private var request = 0
     private val handler = Handler(Looper.getMainLooper())
     private val periodicReload = object : Runnable {
@@ -543,62 +553,22 @@ class OpenSiteActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val density = resources.displayMetrics.density
-        val pad = (20 * density).toInt()
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(Color.parseColor("#101925"))
-            addView(layout)
-            setOnApplyWindowInsetsListener { view, insets ->
-                if (Build.VERSION.SDK_INT >= 30) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                } else if (Build.VERSION.SDK_INT >= 28) {
-                    @Suppress("DEPRECATION")
-                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-                }
-                insets
+        dashboard = OledDashboard(
+            context = this,
+            onQueue = { chooseQueue() },
+            onRefresh = { loadSchedule() },
+            onAddress = { openLink(Uri.parse(SITE + "#settlement-search")) },
+            onSite = { openLink(Uri.parse(QueueSettings.site(this))) },
+            onPrivacy = {
+                AlertDialog.Builder(this)
+                    .setTitle("Конфіденційність LightFlow")
+                    .setMessage(getString(R.string.privacy_summary))
+                    .setPositiveButton("Закрити", null)
+                    .show()
             }
-        }
-        fun label(value: String, size: Float) = TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(Color.WHITE)
-            setPadding(0, pad / 3, 0, pad / 3)
-            layout.addView(this)
-        }
-        fun button(value: String, action: () -> Unit) = Button(this).apply {
-            isAllCaps = false
-            text = value
-            setOnClickListener { action() }
-            layout.addView(this)
-        }
-
-        label("LightFlow", 29f).apply {
-            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-        }
-        label("Черкаська область · Графік на сьогодні", 16f)
-        queueButton = button("") { chooseQueue() }
-        summary = label("", 21f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        hours = label("", 17f)
-        refreshButton = button("Оновити графік") { loadSchedule() }
-        button("Знайти підчергу за адресою") { openLink(Uri.parse(SITE + "#settlement-search")) }
-        button("Графік на сайті LightFlow") { openLink(Uri.parse(QueueSettings.site(this))) }
-        button("Політика конфіденційності") {
-            AlertDialog.Builder(this)
-                .setTitle("Конфіденційність LightFlow")
-                .setMessage(getString(R.string.privacy_summary))
-                .setPositiveButton("Закрити", null)
-                .show()
-        }
-        label("Неофіційний застосунок. Графік не підтверджує фактичну наявність світла.", 14f)
-        setContentView(scroll)
-        scroll.requestApplyInsets()
+        )
+        setContentView(dashboard.view)
+        dashboard.view.requestApplyInsets()
     }
 
     override fun onStart() {
@@ -630,31 +600,32 @@ class OpenSiteActivity : Activity() {
     private fun loadSchedule() {
         val queue = QueueSettings.selected(this)
         val token = ++request
-        queueButton.text = "Підчерга $queue"
-        summary.text = "Оновлюємо графік…"
-        hours.text = ""
-        refreshButton.isEnabled = false
+        val date = LocalDate.now(KYIV)
+        renderSchedules(queue, displayed, loading = true)
         Thread {
-            val schedule = fetchSchedule(queue)
+            val today = fetchSchedule(queue, date)
             runOnUiThread {
                 if (isFinishing || isDestroyed || token != request) return@runOnUiThread
-                refreshButton.isEnabled = true
-                val now = ZonedDateTime.now(KYIV)
-                val minute = now.hour * 60 + now.minute
-                val current = schedule?.periods?.firstOrNull {
-                    minute >= (minutes(it.start) ?: 1440) && minute < (minutes(it.end) ?: 0)
-                }
-                if (schedule == null || current == null) {
-                    summary.text = "Графік недоступний"
-                    hours.text = "Не вдалося отримати актуальні дані. Спробуй оновити графік."
-                } else {
-                    summary.text = if (current.off) "За графіком: відключення" else "За графіком: світло є"
-                    val outages = schedule.periods.filter { it.off }
-                    hours.text = if (outages.isEmpty()) "На сьогодні відключень не заплановано."
-                    else "Планові відключення:\n" + outages.joinToString("\n") { "${it.start}–${it.end}" }
-                }
+                val cachedTomorrow = displayed.firstOrNull { it.date == date.plusDays(1) }
+                renderSchedules(queue, listOfNotNull(today, cachedTomorrow), loading = true)
+            }
+            val tomorrow = fetchSchedule(queue, date.plusDays(1))
+            runOnUiThread {
+                if (isFinishing || isDestroyed || token != request) return@runOnUiThread
+                displayed = listOfNotNull(today, tomorrow)
+                renderSchedules(queue, displayed, loading = false)
             }
         }.start()
+    }
+
+    private fun renderSchedules(queue: String, schedules: List<Schedule>, loading: Boolean) {
+        val now = ZonedDateTime.now(KYIV)
+        val valid = schedules.filter {
+            it.queue == queue && Duration.between(it.checkedAt, now.toInstant()).seconds in -60..1200
+        }
+        dashboard.render(queue, now,
+            valid.firstOrNull { it.date == now.toLocalDate() },
+            valid.firstOrNull { it.date == now.toLocalDate().plusDays(1) }, loading)
     }
 
     private fun openLink(uri: Uri) {

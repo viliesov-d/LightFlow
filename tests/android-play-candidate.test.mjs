@@ -10,12 +10,25 @@ test('Play candidate targets API 36 and produces both review bundle and device A
   assert.match(ci, /app-release\.aab/);
 });
 
-test('Android launcher shows its own verified schedule and in-app privacy notice', () => {
-  const source = readFileSync('widgets/android/app/src/main/java/com/lightflow/widgets/LightFlowWidgets.kt', 'utf8');
+test('Android launcher displays the native OLED dashboard with both schedule dates', () => {
+  const root = 'widgets/android/app/src/main/';
+  const source = readFileSync(root + 'java/com/lightflow/widgets/LightFlowWidgets.kt', 'utf8');
   const activity = source.slice(source.indexOf('class OpenSiteActivity'));
-  assert.match(activity, /setContentView\(scroll\)/);
-  assert.match(activity, /val schedule = fetchSchedule\(queue\)/);
-  assert.match(activity, /summary\.text = "Графік недоступний"/);
+  assert.match(activity, /dashboard = OledDashboard/);
+  assert.match(activity, /setContentView\(dashboard.view\)/);
+  assert.match(activity, /fetchSchedule\(queue, date\.plusDays\(1\)\)/);
   assert.match(activity, /R\.string\.privacy_summary/);
   assert.match(activity, /handler\.removeCallbacks\(periodicReload\)/);
+  assert.match(source, /future_schedule/);
+});
+
+test('the fourth widget supports keyguard and home screen and shares the existing background updates', () => {
+  const root = 'widgets/android/app/src/main/';
+  const manifest = readFileSync(root + 'AndroidManifest.xml', 'utf8');
+  const controller = readFileSync(root + 'java/com/lightflow/widgets/LightFlowWidgets.kt', 'utf8');
+  const config = readFileSync(root + 'res/xml/widget_quick_status_info.xml', 'utf8');
+  assert.match(manifest, /\.QuickStatusWidgetProvider/);
+  assert.match(config, /widgetCategory="(?:keyguard\|home_screen|home_screen\|keyguard)"/);
+  assert.match(controller, /QuickStatusWidget\.render\(applicationContext/);
+  assert.match(controller, /!QuickStatusWidget\.hasWidgets\(context\)/);
 });

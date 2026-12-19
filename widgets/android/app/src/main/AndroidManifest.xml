@@ -37,5 +37,9 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_large_info" />
         </receiver>
+        <receiver android:name=".QuickStatusWidgetProvider" android:exported="true" android:label="LightFlow · 4. Статус і далі" android:icon="@drawable/icon_widget_quick_status">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_status_info" />
+        </receiver>
     </application>
 </manifest>

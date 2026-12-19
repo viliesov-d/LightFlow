@@ -75,11 +75,11 @@ test('horizontal widget is absent from all active picker resources',()=>{
   assert.doesNotMatch(source,/MediumWidgetProvider|R\.layout\.widget_medium/);
   assert.equal(existsSync(root+'res/xml/widget_medium_info.xml'),false);
   assert.equal(existsSync(root+'res/layout/widget_medium.xml'),false);
-  assert.equal((manifest.match(/android\.appwidget\.provider/g)||[]).length,3);
+  assert.equal((manifest.match(/android\.appwidget\.provider/g)||[]).length,4);
 });
 
 test('version updated to distinguish new install from stale launcher records',()=>{
   const gradle=readFileSync('widgets/android/app/build.gradle.kts','utf8');
-  assert.match(gradle,/versionName = "0\.6\.0"/);
-  assert.match(gradle,/versionCode = 11/);
+  assert.match(gradle,/versionName = "0\.6\.1"/);
+  assert.match(gradle,/versionCode = 12/);
 });

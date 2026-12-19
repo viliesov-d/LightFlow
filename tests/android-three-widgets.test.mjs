@@ -7,7 +7,7 @@ const art=readFileSync(root+'java/com/lightflow/widgets/WidgetArt.kt','utf8');
 const controller=readFileSync(root+'java/com/lightflow/widgets/LightFlowWidgets.kt','utf8');
 const manifest=readFileSync(root+'AndroidManifest.xml','utf8');
 
-test('three widgets are bulb, compact circular dial and full-size circular dial',()=>{
+test('the original three widgets keep their bulb and both dial layouts',()=>{
   assert.match(art,/enum class Kind \{ BULB, COMPACT_DIAL, DIAL \}/);
   assert.doesNotMatch(art,/CAROUSEL|private fun strip\(/);
   assert.match(controller,/Kind\.COMPACT_DIAL, CompactDialWidgetProvider::class\.java/);
@@ -67,8 +67,8 @@ test('transparent art, regular refresh and best-effort clock updates are unchang
 
 test('new installation version',()=>{
   const gradle=readFileSync('widgets/android/app/build.gradle.kts','utf8');
-  assert.match(gradle,/versionName = "0\.6\.0"/);
-  assert.match(gradle,/versionCode = 11/);
+  assert.match(gradle,/versionName = "0\.6\.1"/);
+  assert.match(gradle,/versionCode = 12/);
 });
 
 
@@ -76,7 +76,7 @@ test('Android settings persist only the selected queue and validate matching API
   assert.match(controller,/getSharedPreferences\("lightflow_settings"/);
   assert.match(controller,/putString\("queue", queue\)/);
   assert.match(controller,/data\.optString\("queue"\) != expectedQueue/);
-  assert.match(controller,/URL\(API \+ "\?queue=" \+ queue\)/);
+  assert.match(controller,/URL\(API \+ "\?queue=" \+ queue \+ "&date=" \+ date\)/);
   assert.match(controller,/class OpenSiteActivity : Activity/);
   assert.match(controller,/setSingleChoiceItems/);
   assert.ok(controller.includes('Uri.parse(SITE + "#settlement-search")'));
