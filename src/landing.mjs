@@ -1,7 +1,7 @@
 /** LightFlow online homepage with grouped electricity intervals. */
 import { settlements } from './settlements.mjs';
 import addressDirectory from './address-directory.json' with {type:'json'};
-import { pickerMarkup, pickerScript } from './location-picker.mjs';
+import { locationMarkup, pickerMarkup, pickerScript } from './location-picker.mjs';
 import { styles } from './web-theme.mjs';
 
 export const countdownScript = String.raw`
@@ -30,6 +30,10 @@ export const countdownScript = String.raw`
     return {label,at,overnight,left};
   }
 `;
+
+const brand = `<svg viewBox="0 0 30 36" class="mark" aria-hidden="true" fill="currentColor">
+  <path d="M14 1h13L15 15h13L5 35l7-16H1Z"/>
+</svg>LightFlow`;
 
 const HTML = String.raw`<!doctype html>
 <html lang="uk">
@@ -61,13 +65,18 @@ const HTML = String.raw`<!doctype html>
   <symbol id="bulb" viewBox="0 0 32 32"><path d="M13 26h6m-5 3h4M12 22c0-3-3.5-4.1-3.5-8.5a7.5 7.5 0 0 1 15 0C23.5 18 20 19 20 22Z"/><path d="M16 1v1.6M4 13H2m28 0h-2M6.5 5.8 5 4.3m20.5 1.5L27 4.3M16 22v-7m-2.5-1.5L16 15l2.5-1.5"/></symbol>
   <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h2m4 0h2m-8 3h2"/></symbol>
 </svg>
-<main>
+<main id="location-screen" hidden>
+  <header class="location-header">
+    <button id="cancel-location" type="button" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>Назад
+    </button>
+    <div class="brand">${brand}</div>
+  </header>
+  ${locationMarkup}
+</main>
+<main id="home" hidden tabindex="-1" aria-labelledby="place-name">
   <header class="picker">
-    <h1>
-      <svg viewBox="0 0 30 36" class="mark" aria-hidden="true" fill="currentColor">
-        <path d="M14 1h13L15 15h13L5 35l7-16H1Z"/>
-      </svg>LightFlow
-    </h1>
+    <h1 class="brand">${brand}</h1>
     ${pickerMarkup}
   </header>
   <section id="schedule" aria-label="Графік електропостачання">
@@ -301,7 +310,7 @@ const HTML = String.raw`<!doctype html>
     } else updateDialClock();
   }
   function updateDialClock() {
-    if(document.hidden)return;
+    if(document.hidden || home.hidden)return;
     if(el('day').dateTime!==scheduleDate()) {
       load();
       return;
@@ -361,9 +370,10 @@ const HTML = String.raw`<!doctype html>
 
   const settlements=${JSON.stringify(settlements).replace(/</g,'\\u003c')};
   const directory=${JSON.stringify(addressDirectory).replace(/</g,'\\u003c')};
-  ${pickerScript}
   let pending=null;
+  ${pickerScript}
   async function load() {
+    if(home.hidden)return;
     pending?.abort();
     const request=new AbortController();
     pending=request;
@@ -405,8 +415,10 @@ const HTML = String.raw`<!doctype html>
   el('reload').addEventListener('click',load);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
   setInterval(()=>{if(!document.hidden)load();}, 2*60*1000);
-  resetDisplay();
-  load();
+  if (!home.hidden) {
+    resetDisplay();
+    load();
+  }
 })();
 </script>
 </body>
