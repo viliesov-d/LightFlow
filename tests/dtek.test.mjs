@@ -121,3 +121,40 @@ test('a hidden fact table cannot certify a day without outages',async()=>{
   assert.equal(rows[0].kind,'unknown');
   assert.equal(rows[0].outages,undefined);
 });
+test('only Kyiv city can fall back to complete dated YASNO schedules after an unavailable DTEK page',async()=>{
+  const sample={status:'ScheduleApplies',date:'2026-12-20T00:00:00+02:00',slots:[
+    {start:0,end:510,type:'NotPlanned'},{start:510,end:810,type:'Definite'},{start:810,end:1440,type:'NotPlanned'}
+  ]};
+  const fetcher=async url=>url.startsWith('https://app.yasno.ua/') ? Response.json({
+    '1.1':{today:sample,tomorrow:{...sample,date:'2026-12-21T00:00:00+02:00',slots:[{start:0,end:1440,type:'NotPlanned'}]}},
+    '2.1':{today:{...sample,slots:sample.slots.slice(1)}},
+    '3.1':{today:{...sample,status:'Unknown'}},
+    '4.1':{today:{...sample,date:'2026-12-19T00:00:00+02:00'}},
+    '5.1':{today:{...sample,slots:[{start:0,end:1440,type:'Possible'}]}}
+  }) : new Response(null,{status:503});
+  const rows=await active('dtek-kyiv').collect({fetcher,dates});
+  assert.deepEqual(rows.map(r=>r.outages),[[{start:'08:30',end:'13:30'}],[]]);
+  assert.ok(trustedSource(active('dtek-kyiv'),rows[0].sourceUrl));
+  assert.ok(!trustedSource(active('dtek-kyiv-region'),rows[0].sourceUrl));
+  await assert.rejects(active('dtek-kyiv-region').collect({fetcher,dates}));
+});
+test('an explicit Kyiv address submission resolves exact matches only',async()=>{
+  const path='https://lightflow.test/ukraine/addresses/yasno-kyiv';
+  const query=async (id,ambiguous=false)=>{
+    const worker=createWorker({now:()=>at,fetcher:async url=>{
+      const u=new URL(url);
+      assert.equal(u.searchParams.get('dsoId'),'902');
+      assert.equal(u.searchParams.get('regionId'),'25');
+      if (u.pathname.endsWith('/streets')) return Response.json([{id:911,value:'вул. Хрещатик'}]);
+      if (u.pathname.endsWith('/houses')) return Response.json(ambiguous?[{id:1,value:'1'},{id:2,value:'1'}]:[{id:1,value:'1'},{id:3,value:'1/2'}]);
+      assert.equal(u.searchParams.get('streetId'),'911');
+      assert.equal(u.searchParams.get('houseId'),'1');
+      return Response.json({group:19,subgroup:1});
+    }});
+    return worker.fetch(new Request(path,{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({id,street:'Хрещатик',number:'1'})}),{});
+  };
+  assert.deepEqual(await (await query('UA80000000000093317')).json(),{queue:'19.1'});
+  assert.equal((await query('UA80000000000093317',true)).status,404);
+  assert.equal((await query('UA32060050010081797')).status,400);
+});

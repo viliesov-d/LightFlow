@@ -1,3 +1,4 @@
+import { kyivBackup } from './kyiv-backup.mjs';
 import { kyivClock } from './kyiv-clock.mjs';
 import { groups } from './kirovohrad.mjs';
 import { readText } from './source-text.mjs';
@@ -57,7 +58,28 @@ async function refreshMenu(kv,html,network) {
   await kv.put(menuKey+':fresh','1',{expirationTtl:21600});
 }
 
-export async function collectDtek(network,{dates,fetcher,kv}) {
+export async function collectDtek(network,options) {
+  let primary,error;
+  for (let attempt=0;attempt<2;attempt++) {
+    try {
+      primary=await dailyTable(network,options);
+      error=null;
+      break;
+    } catch (cause) {
+      error=cause;
+      if (attempt || !/HTTP 5\d\d|network|connection|fetch failed/i.test(String(cause))) break;
+      await new Promise(resolve=>setTimeout(resolve,400));
+    }
+  }
+  if (network.id==='dtek-kyiv' && !primary?.length) {
+    const rows=await kyivBackup(options,network.queues);
+    if (rows.length) return rows;
+  }
+  if (error) throw error;
+  return primary;
+}
+
+async function dailyTable(network,{dates,fetcher,kv}) {
   const {id,queues,source}=network;
   const html=await readText(await fetcher(source));
   const fact=html.match(/\bDisconSchedule\.fact\s*=\s*(\{[^\r\n<]+\})\s*;?\s*(?:<\/script>|$)/m);

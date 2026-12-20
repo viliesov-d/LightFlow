@@ -1,3 +1,4 @@
+import { lookupKyiv } from './kyiv-backup.mjs';
 import { landingResponse } from './landing.mjs';
 import { directoryResponse } from './web-directory.mjs';
 import { manifestResponse, touchIconResponse } from './app-assets.mjs';
@@ -116,6 +117,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         }});
       }
       const url = new URL(request.url);
+      if (request.method==='POST' && url.pathname==='/ukraine/addresses/yasno-kyiv') {
+        const city=operators.find(op=>op.id==='dtek-kyiv');
+        return city ? lookupKyiv(request,fetcher,city.queues) : jsonResponse({error:'not_found'},404);
+      }
       const addressPost=/^\/ukraine\/addresses\/([a-z][a-z0-9-]+)$/.exec(url.pathname);
       if (request.method==='POST' && addressPost) {
         const op=operators.find(o=>o.id===addressPost[1]);
@@ -187,7 +192,8 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           if (!web) return jsonResponse({date,queues});
           const reasons=Object.fromEntries(views.map(v=>[v.queue,v.reason]));
           const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
-          return jsonResponse({...identity,queues,reasons,expiresAt});
+          const backup=views.find(v=>v.kind==='schedule' && v.sourceKind==='yasno');
+          return jsonResponse({...identity,queues,reasons,expiresAt,...(backup?{sourceUrl:backup.sourceUrl}:{})});
         }
         const view=scheduleFor(queue);
         if (!web) {
