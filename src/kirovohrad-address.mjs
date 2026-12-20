@@ -1,5 +1,6 @@
 import directory from '../web-data/kirovohrad.json' with {type:'json'};
-import { groups,openForm,readText } from './kirovohrad.mjs';
+import { groups,openForm } from './kirovohrad.mjs';
+import { readText } from './source-text.mjs';
 
 export const addressIndex={
   asOf:directory.asOf,start:directory.start,end:directory.end,remote:true,

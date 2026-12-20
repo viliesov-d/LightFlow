@@ -124,7 +124,7 @@ input::-webkit-search-cancel-button { display:none }
 #queue-overview h2 { margin:24px 0 16px; font-weight:560; letter-spacing:-.6px; font-size:21px }
 #overview-info { color:var(--dim); margin:12px 0 }
 .queue-row { text-align:left; width:100%; padding:12px 0; justify-content:start; font-size:15px }
-.queue-row strong { flex:none; font-size:18px; min-width:34px; font-weight:600 }
+.queue-row strong { flex:none; font-size:18px; min-width:40px; font-weight:600 }
 .queue-row span { flex:1; display:flex; flex-wrap:wrap; column-gap:14px; row-gap:4px; color:#c2c2c7 }
 .queue-row span span { flex:none }
 .queue-row:after { content:""; border:solid var(--dim); border-width:1.5px 1.5px 0 0; width:7px; height:7px; transform:rotate(45deg); margin-right:4px }
@@ -253,7 +253,7 @@ footer a { gap:4px }
 }
 `;
 
-export const previewStyles = `
+export const countryStyles = `
 #directory-load,#no-coverage { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px }
 #directory-load { min-height:85svh; color:var(--dim) }
 #directory-load .brand { color:var(--ink) }
@@ -264,6 +264,16 @@ export const previewStyles = `
 .region-filter option { color:var(--ink); background:var(--surface) }
 .region-filter:focus-within { outline:2px solid var(--light); border-radius:6px; outline-offset:3px }
 @media(hover:hover) { #region.region-filter:hover { color:var(--ink) } }
+#networks { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px }
+#network-title { color:var(--dim); font-size:14px }
+#network-options { display:flex; gap:4px; padding:4px; border-radius:14px; background:var(--surface) }
+#network-options button { min-height:38px; padding:0 18px; border-radius:10px; font-weight:600 }
+#network-options button[aria-pressed=true] { color:#000; background:var(--light) }
+#network-options button:focus-visible { outline:2px solid var(--light); outline-offset:1px }
+.without-schedule #networks { flex-direction:column; padding:clamp(32px,15svh,120px) 0; grid-column:1/-1; gap:20px }
+.without-schedule #network-title { color:var(--ink); font-size:24px; font-weight:550; letter-spacing:-.025em }
+.without-schedule #network-options button { min-width:118px; min-height:46px; font-size:16px }
+#source-name { overflow-wrap:anywhere }
 .without-schedule .pick-row { grid-template-columns:minmax(0,1fr) }
 #no-coverage { min-height:62svh; padding:24px 0; max-width:420px; margin:auto }
 #no-coverage .icon { width:40px; height:40px; color:var(--dim); margin-bottom:8px; stroke-width:1.4 }

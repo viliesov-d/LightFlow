@@ -1,6 +1,6 @@
 # LightFlow · Оператори та вебграфіки
 
-[Загальноукраїнський пошук](https://lightflow-api.lightflow-viliesov.workers.dev/ukraine) відкривається за окремим посиланням. На [головній](https://lightflow-api.lightflow-viliesov.workers.dev/) залишається Черкащина. Для обох сторінок працює вебзапит v2. Старі клієнти й далі отримують черкаські графіки за попереднім контрактом v1.
+[Головна сторінка](https://lightflow-api.lightflow-viliesov.workers.dev/) і `/ukraine` підтримують загальноукраїнський пошук. Обидві працюють із вебзапитом v2. Старі клієнти й далі отримують черкаські графіки за попереднім контрактом v1.
 
 ## Джерела станом на 20 грудня 2026 року
 
@@ -18,6 +18,7 @@
 
 - **Черкащина.** Увімкнено [публікації оператора](https://www.cherkasyoblenergo.com/media), [резервний канал](https://t.me/s/pat_cherkasyoblenergo) та [адресний перелік](https://www.cherkasyoblenergo.com/static/perelik-gpv). Підпис веде до джерела. Є 854 населені пункти, для 754 відомі місцеві підчерги, для 168 — вулиці, для 30 — окремі будинки. За межами сезону адресні підказки вимикаються. Залишається ручний вибір.
 - **Кіровоградщина.** [Підключено поточну добу та адресний пошук](kirovohrad.md) за даними [форми оператора](https://kiroe.com.ua/electricity-blackout). Термін дії переліку з 01.10.2026 до 01.04.2027.
+- **Дніпропетровщина.** [Підключено ДТЕК та ЦЕК](dnipro.md). Для двох мереж діють окремі графіки та адресні форми. Вибір однієї з них скидає підчергу іншої.
 - **Декілька мереж.** У Дніпрі є [ДТЕК](https://www.dtek-dnem.com.ua/ua/shutdowns) та [ЦЕК](https://cek.dp.ua/index.php/cpojivaham/vidkliuchennia.html). Окремі мережі мають [ПЕМ-Енерговугілля](https://www.nerc.gov.ua/storage/app/sites/1/Docs/Sfery_ElektroEnergiia/Vidokremlennya_ta_nezalezhnist/Richni_zvity-2025_OSR/energovugillia_richniy_zvit_2025.pdf#page=16), [Високовольтні мережі](https://www.nerc.gov.ua/storage/app/sites/1/Docs/Sfery_ElektroEnergiia/Vidokremlennya_ta_nezalezhnist/Richni_zvity-2025_OSR/vysokovolt_meregi_richniy_zvit_2025.pdf#page=17), [Нафтогаз Тепло](https://www.nerc.gov.ua/acts/pro-vidachu-litsenzii-z-rozpodilu-elektrichnoi-energii-tov-naftogaz-teplo) і [Атомсервіс](https://info.dpem.mk.ua/off_graf.html). Для Укрзалізниці немає підтвердженого переліку кодів місць. Порожній масив регіонів не дає загального покриття. Окремо враховувати [Вараш](https://www.roe.vsei.ua/disconnections).
 - **Прогалини.** Для АР Крим, Луганщини та Севастополя в цьому переліку немає підтвердженого регіонального джерела. Це поле `uncovered`. Кожен населений пункт можна знайти. Доступність графіка визначається окремо.
 

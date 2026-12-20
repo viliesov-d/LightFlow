@@ -1,7 +1,6 @@
 /** LightFlow online homepage with grouped electricity intervals. */
-import { settlements } from './settlements.mjs';
 import { locationMarkup, pickerMarkup, pickerScript } from './location-picker.mjs';
-import { styles, previewStyles } from './web-theme.mjs';
+import { styles, countryStyles } from './web-theme.mjs';
 import { browserOperators, catalogURL } from './web-directory.mjs';
 import { operators as liveOperators } from './operators.mjs';
 import { nationalSearch } from './ukraine-search.mjs';
@@ -58,18 +57,14 @@ const catalogBoot = String.raw`
   }
 `;
 
-const previewHead = `
-  <meta name="robots" content="noindex,nofollow">
-  <link rel="preload" href="${catalogURL}" as="fetch" crossorigin="anonymous">`;
-
-const previewLoading = `
+const catalogLoading = `
 <div id="directory-load">
   <div class="brand">${brand}</div>
   <p id="directory-status" role="status">Завантажуємо населені пункти…</p>
   <button id="directory-retry" type="button" hidden>Спробувати знову</button>
 </div>`;
 
-const previewEmpty = `
+const noCoverage = `
   <section id="no-coverage" hidden>
     <svg class="icon" aria-hidden="true"><use href="#calendar"/></svg>
     <h2>Графік для цього населеного пункту поки недоступний</h2>
@@ -77,7 +72,7 @@ const previewEmpty = `
   </section>`;
 
 function renderLanding(preview,operators=liveOperators) {
-  const providers=browserOperators(preview?operators:operators.filter(op=>op.id==='cherkasy'),preview);
+  const providers=browserOperators(operators);
   return String.raw`<!doctype html>
 <html lang="uk">
 <head>
@@ -89,10 +84,11 @@ function renderLanding(preview,operators=liveOperators) {
   <meta name="apple-mobile-web-app-title" content="LightFlow">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  ${preview ? previewHead : '<meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області.">'}
+  ${preview ? '<meta name="robots" content="noindex,nofollow">' : '<meta name="description" content="LightFlow — графіки відключень світла та пошук підчерги за адресою в Україні.">'}
+  <link rel="preload" href="${catalogURL}" as="fetch" crossorigin="anonymous">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8'/%3E%3Cpath fill='%23ffda52' d='M17 3H28L18 15H29L8 33L14 19H4Z'/%3E%3C/svg%3E">
   <title>LightFlow — ${preview?'Населені пункти України':'години відключень'}</title>
-  <style>${styles}${preview?previewStyles:''}</style>
+  <style>${styles}${countryStyles}</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -108,7 +104,7 @@ function renderLanding(preview,operators=liveOperators) {
   <symbol id="bulb" viewBox="0 0 32 32"><path d="M13 26h6m-5 3h4M12 22c0-3-3.5-4.1-3.5-8.5a7.5 7.5 0 0 1 15 0C23.5 18 20 19 20 22Z"/><path d="M16 1v1.6M4 13H2m28 0h-2M6.5 5.8 5 4.3m20.5 1.5L27 4.3M16 22v-7m-2.5-1.5L16 15l2.5-1.5"/></symbol>
   <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h2m4 0h2m-8 3h2"/></symbol>
 </svg>
-${preview?previewLoading:''}
+${catalogLoading}
 <main id="location-screen" hidden>
   <header class="location-header">
     <button id="cancel-location" type="button" hidden>
@@ -116,14 +112,14 @@ ${preview?previewLoading:''}
     </button>
     <div class="brand">${brand}</div>
   </header>
-  ${locationMarkup(preview)}
+  ${locationMarkup}
 </main>
 <main id="home" hidden tabindex="-1" aria-labelledby="place-name">
   <header class="picker">
     <h1 class="brand">${brand}</h1>
     ${pickerMarkup}
   </header>
-  ${preview?previewEmpty:''}
+  ${noCoverage}
   <section id="schedule" aria-label="Графік електропостачання">
     <div class="day-nav" role="group" aria-label="День">
       <button id="today" type="button" aria-pressed="true">Сьогодні</button>
@@ -181,7 +177,7 @@ ${preview?previewLoading:''}
   </footer>
 </main>
 <script>
-(${preview?'async ':''}function () {
+(async function () {
   'use strict';
   const el = id => document.getElementById(id);
   ${countdownScript}
@@ -209,7 +205,7 @@ ${preview?previewLoading:''}
     if (!operator) return;
     const known=typeof url==='string' && operator.links.some(prefix=>url.startsWith(prefix));
     const telegram=known && operator.id==='cherkasy' && /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
-    const media=known && (operator.id!=='cherkasy' || /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
+    const media=known && (operator.id!=='cherkasy' ? url===operator.source : /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
     el('source-link').href=media||telegram ? url : operator.source;
     el('source-name').textContent=telegram ? 'Telegram обленерго' : operator.name;
   }
@@ -371,7 +367,7 @@ ${preview?previewLoading:''}
     if(mappingDay!==kyivDate()) {
       const version=mappingVersion();
       mappingDay=kyivDate();
-      if (place && version!==mappingVersion()) { choosePlace(place); return; }
+      if (place && version!==mappingVersion()) { choosePlace(place,false,operator?.id); return; }
     }
     if(expiresAt && expiresAt<=Date.now()) {
       resetDisplay();
@@ -439,8 +435,8 @@ ${preview?previewLoading:''}
     el('empty').hidden=true;
   }
 
-  ${preview ? catalogBoot : 'const national = null;'}
-  const settlements=${preview?'[]':JSON.stringify(settlements).replace(/</g,'\\u003c')};
+  ${catalogBoot}
+  const storagePrefix = '${preview?"lightflow.ukraine.":"lightflow."}';
   const providers=${JSON.stringify(providers).replace(/</g,'\\u003c')};
   let pending=null;
   ${pickerScript}
@@ -508,7 +504,7 @@ ${preview?previewLoading:''}
 const HTML = renderLanding(false);
 const previewHTML=renderLanding(true);
 export function landingResponse({preview=false,operators=liveOperators}={}) {
-  const html=preview && operators!==liveOperators ? renderLanding(true,operators) : preview ? previewHTML : HTML;
+  const html=operators!==liveOperators ? renderLanding(preview,operators) : preview ? previewHTML : HTML;
   return new Response(html, {status: 200, headers: {
     ...(preview ? {'X-Robots-Tag':'noindex, nofollow'} : {}),
     'Content-Type': 'text/html; charset=utf-8',

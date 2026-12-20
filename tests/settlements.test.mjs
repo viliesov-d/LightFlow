@@ -25,7 +25,7 @@ test('settlement suggestions start at three letters and address lookup stays on 
   assert.match(html,/id="street-search"/);
   assert.match(html,/id="house"/);
   assert.match(html,/id="use-address"/);
-  assert.match(html,/lightflow\.settlement/);
+  assert.match(html,/const storagePrefix = 'lightflow\.'/);
   assert.doesNotMatch(html,/cherkasyoblenergo\.com\/off/);
 });
 

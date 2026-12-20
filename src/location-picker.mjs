@@ -28,7 +28,7 @@ const regionPicker = `<div id="region" class="region-filter">
   <select id="region-select" aria-label="Область"><option value="">Усі області</option></select>
 </div>`;
 
-export const locationMarkup = preview => `
+export const locationMarkup = `
   <div class="location-content">
     <svg class="locator" viewBox="0 0 120 120" fill="none" aria-hidden="true">
       <g stroke-width="1.6" stroke-linecap="round">${ticks}</g>
@@ -36,7 +36,7 @@ export const locationMarkup = preview => `
       <path fill="currentColor" fill-rule="evenodd" d="M60 31a24 24 0 0 0-24 24c0 16.8 18.7 33.4 22.5 36.4a2.4 2.4 0 0 0 3 0C65.3 88.4 84 71.8 84 55a24 24 0 0 0-24-24Zm0 9h11L61 52h11L53 69l6-13H49Z"/>
     </svg>
     <h1 id="location-title">Де ви живете?</h1>
-    ${preview ? regionPicker : '<p id="region">Черкаська область</p>'}
+    ${regionPicker}
     ${searchField('settlement','Місто, селище чи село','settlement-select')}
   </div>`;
 
@@ -57,6 +57,10 @@ export const pickerMarkup = `
   <button id="address-toggle" type="button" aria-expanded="false" aria-controls="address-fields">
     <svg class="icon" aria-hidden="true"><use href="#search"/></svg>Знайти підчергу
   </button>
+  <div class="wide" id="networks" hidden>
+    <p id="network-title"></p>
+    <div id="network-options" role="group" aria-labelledby="network-title"></div>
+  </div>
   <div class="wide" id="address-panel">
     <div class="place-meta">
       <p id="place-info" role="status" hidden></p>
@@ -89,7 +93,7 @@ export const houseLookupScript = String.raw`
   }
 
   function matchesHouse(entry, number) {
-    if (!entry.includes('-')) return entry===number;
+    if (!entry.includes('-')) return normalizeHouse(entry)===number;
     const [first,last] = entry.split('-').map(Number);
     return /^[1-9]\d*$/.test(number) && Number(number)>=first && Number(number)<=last;
   }
@@ -127,7 +131,7 @@ export const pickerScript = String.raw`
     let items = [];
     let active = -1;
     let committed = '';
-    const countrySearch = national && id==='settlement';
+    const countrySearch = id==='settlement';
     let query = '';
 
     function close() {
@@ -264,10 +268,7 @@ export const pickerScript = String.raw`
   const queueSelect = el('queue-select');
   const house = el('house');
   const addressToggle = el('address-toggle');
-  const places = national?.places || settlements.map(s=>({
-    id:s.id, name:s.name, city:s.type==='місто',
-    caption:s.type+' · '+s.community+' громада · '+s.district+' район'
-  }));
+  const places = national.places;
   const calendar = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'});
   const kyivDate = () => calendar.format(new Date());
   let place = null;
@@ -277,17 +278,40 @@ export const pickerScript = String.raw`
   let manual = false;
   let mappingDay = kyivDate();
   const hasCoverage = () => !!operator;
-  const inSeason = () => directory && mappingDay>=directory.start && mappingDay<directory.end;
+  const inSeason = () => directory && (!directory.start || (mappingDay>=directory.start && mappingDay<directory.end));
   const placeData = item => inSeason() && item ? directory.places[item.id] : null;
   const queuesFor = item => !operator ? [] : manual ? operator.queues : placeData(item)?.queues || operator.queues;
   const suggestionsFor = item => (inSeason() && item && directory.suggestions?.[item.id]) || [];
   const mappingVersion = () => (operator?.id||'')+'/'+(inSeason()?directory.asOf:'manual');
 
-  function resolveOperator(item) {
-    if (!item) return null;
-    const matches=providers.filter(op=>op.placeIds
-      ? op.placeIds.includes(item.id) : op.regions.includes(item.id.slice(0,4)));
-    return matches.length===1 ? matches[0] : null;
+  function networks(item) {
+    if (!item) return [];
+    return providers.filter(op=>op.placeIds ? op.placeIds.includes(item.id)
+      : op.regions.includes(item.region) && (!op.directory?.localOnly || !!op.directory.places[item.id]));
+  }
+  function resolveOperator(item,preferred) {
+    const matches=networks(item);
+    return matches.length===1 ? matches[0] : matches.find(op=>op.id===preferred) || null;
+  }
+  function renderNetworks(matches) {
+    el('networks').hidden=matches.length<2;
+    const options=el('network-options');
+    options.replaceChildren();
+    if (matches.length<2) return;
+    el('network-title').textContent=operator ? 'Мережа' : 'Оберіть оператора';
+    for (const op of matches) {
+      const button=makeNode('button','',op.id==='dtek-dnipro'?'ДТЕК':op.name);
+      button.type='button';
+      button.title=op.name;
+      button.setAttribute('aria-label',op.name);
+      button.setAttribute('aria-pressed',String(op===operator));
+      button.addEventListener('click',()=>{
+        if (op===operator) return;
+        choosePlace(place,false,op.id);
+        options.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+      });
+      options.append(button);
+    }
   }
   function setOperator(next) {
     operator=next;
@@ -305,15 +329,13 @@ export const pickerScript = String.raw`
     if (item) leavePicker(item);
   });
 
-  if (national) {
-    const filter = el('region-select');
-    filter.addEventListener('change',()=>{
-      el('region-label').textContent = filter.selectedOptions[0].text;
-      const input = el('settlement-search');
-      if (document.activeElement===input) placeBox.suggest();
-      else input.focus();
-    });
-  }
+  const filter = el('region-select');
+  filter.addEventListener('change',()=>{
+    el('region-label').textContent = filter.selectedOptions[0].text;
+    const input = el('settlement-search');
+    if (document.activeElement===input) placeBox.suggest();
+    else input.focus();
+  });
 
   ${remoteAddressScript}
   let streetRequest;
@@ -406,6 +428,7 @@ export const pickerScript = String.raw`
       return;
     }
     if (candidates.length>1) {
+      if (number) { offerQueues(candidates); return; }
       result.textContent = 'Можливі підчерги — '+candidates.join(', ');
       return;
     }
@@ -445,15 +468,15 @@ export const pickerScript = String.raw`
     const queues = queuesFor(place);
     const data = placeData(place);
     const hasStreets = data && (data.hasStreets || Object.keys(data.streets || {}).length>0);
-    if (national) {
-      const unavailable = !hasCoverage();
-      home.classList.toggle('without-schedule',unavailable);
-      for (const id of ['queue-field','address-panel','schedule','site-footer']) el(id).hidden = unavailable;
-      el('no-coverage').hidden = !unavailable;
-      message(el('coverage-place'),unavailable && !place.capital ? place.caption : '');
-      el('street-search').disabled = false;
-      el('street-search').placeholder = 'Вулиця';
-    }
+    const matches=networks(place);
+    renderNetworks(matches);
+    const unavailable = !hasCoverage();
+    home.classList.toggle('without-schedule',unavailable);
+    for (const id of ['queue-field','address-panel','schedule','site-footer']) el(id).hidden = unavailable;
+    el('no-coverage').hidden = !unavailable || matches.length>1;
+    message(el('coverage-place'),unavailable && place && !place.capital ? place.caption : '');
+    el('street-search').disabled = false;
+    el('street-search').placeholder = 'Вулиця';
     const options = queues.map(q=>new Option(q,q));
     if (place && (queues.length>1 || data?.note)) {
       const prompt = new Option('Підчерга','');
@@ -511,18 +534,18 @@ export const pickerScript = String.raw`
     }
   }
   el('compare-again').addEventListener('click',()=>changeQueue(''));
-  el('all-queues').addEventListener('click',()=>choosePlace(place,!manual));
+  el('all-queues').addEventListener('click',()=>choosePlace(place,!manual,operator.id));
 
   function autoQueue(item) {
     const data = placeData(item);
     return data?.queues?.length===1 && !data.note ? data.queues[0] : '';
   }
 
-  function choosePlace(item, useManual=false) {
+  function choosePlace(item, useManual=false, preferred) {
     pending?.abort();
     pending=null;
     place = item;
-    setOperator(resolveOperator(place));
+    setOperator(resolveOperator(place,preferred));
     manual = useManual;
     renderPlace();
     changeQueue(manual ? '' : autoQueue(place));
@@ -539,9 +562,8 @@ export const pickerScript = String.raw`
     el('dial-queue').textContent = selectedQueue;
   }
 
-  const settlementKey = national ? 'lightflow.ukraine.settlement' : 'lightflow.settlement';
-  const queueKey = national ? 'lightflow.ukraine.queue' : 'lightflow.queue';
-  const storagePrefix = national ? 'lightflow.ukraine.' : 'lightflow.';
+  const settlementKey = storagePrefix+'settlement';
+  const queueKey = storagePrefix+'queue';
   function changeQueue(queue) {
     if (queue && !queuesFor(place).includes(queue)) return;
     selectedQueue = queue;
@@ -608,6 +630,7 @@ export const pickerScript = String.raw`
       load();
     }
     if (!item) el('change-place').focus({preventScroll:true});
+    else if (!operator && !el('networks').hidden) el('network-options').firstChild.focus({preventScroll:true});
     else if (!el('address-fields').hidden) el('street-search').focus();
     else home.focus({preventScroll:true});
   }
@@ -646,7 +669,7 @@ export const pickerScript = String.raw`
     savedOperator = localStorage.getItem(storagePrefix+'operator')??'cherkasy';
     savedMapping = localStorage.getItem(storagePrefix+'mapping');
   } catch {}
-  setOperator(resolveOperator(place));
+  setOperator(resolveOperator(place,savedOperator));
   const matchesProfile=operator && savedOperator===operator.id &&
     (!savedMapping || savedMapping===mappingVersion()) && operator.queues.includes(savedQueue);
   if (linked?.queues.includes(requestedQueue) && params.getAll('operator').length<=1 && params.getAll('queue').length===1) {
