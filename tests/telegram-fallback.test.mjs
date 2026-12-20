@@ -110,7 +110,7 @@ test('website labels verified Telegram provenance without accepting arbitrary UR
   assert.match(html,/Telegram обленерго/);
   assert.match(html,/pat_cherkasyoblenergo/);
   assert.match(html,/Черкасиобленерго/);
-  assert.match(html,/media\|\|telegram \? url : directory.source/);
+  assert.match(html,/media\|\|telegram \? url : operator.source/);
   assert.match(html,/source-link/);
 });
 

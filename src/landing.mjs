@@ -1,9 +1,9 @@
 /** LightFlow online homepage with grouped electricity intervals. */
 import { settlements } from './settlements.mjs';
-import addressDirectory from './address-directory.json' with {type:'json'};
 import { locationMarkup, pickerMarkup, pickerScript } from './location-picker.mjs';
 import { styles, previewStyles } from './web-theme.mjs';
-import { coverage, catalogURL } from './web-directory.mjs';
+import { browserOperators, catalogURL } from './web-directory.mjs';
+import { operators as liveOperators } from './operators.mjs';
 import { nationalSearch } from './ukraine-search.mjs';
 
 export const countdownScript = String.raw`
@@ -76,7 +76,8 @@ const previewEmpty = `
     <p id="coverage-place"></p>
   </section>`;
 
-function renderLanding(preview) {
+function renderLanding(preview,operators=liveOperators) {
+  const providers=browserOperators(operators,preview);
   return String.raw`<!doctype html>
 <html lang="uk">
 <head>
@@ -170,8 +171,8 @@ ${preview?previewLoading:''}
     </section>
   </section>
   <footer id="site-footer">
-    <a id="source-link" href="${addressDirectory.source}" rel="noopener noreferrer" target="_blank">
-      <span id="source-name">Черкасиобленерго</span>
+    <a id="source-link" href="" rel="noopener noreferrer" target="_blank">
+      <span id="source-name"></span>
       <svg class="icon" aria-hidden="true"><use href="#external"/></svg>
     </a>
     <button type="button" id="reload" aria-label="Оновити графік"><span id="updated"></span>
@@ -205,14 +206,26 @@ ${preview?previewLoading:''}
   }
 
   function showSource(url) {
-    const media=typeof url==='string' && /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url);
-    const telegram=typeof url==='string' && /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
-    el('source-link').href=media||telegram ? url : directory.source;
-    el('source-name').textContent=telegram ? 'Telegram обленерго' : 'Черкасиобленерго';
+    if (!operator) return;
+    const known=typeof url==='string' && operator.links.some(prefix=>url.startsWith(prefix));
+    const telegram=known && operator.id==='cherkasy' && /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
+    const media=known && (operator.id!=='cherkasy' || /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
+    el('source-link').href=media||telegram ? url : operator.source;
+    el('source-name').textContent=telegram ? 'Telegram обленерго' : operator.name;
   }
+
+  function scheduleURL(queue,date) {
+    return '/api/v2/schedule?'+new URLSearchParams({operator:operator.id,queue,date});
+  }
+  function sameResponse(data,date) {
+    return !!operator && data?.operator===operator.id && data.date===date &&
+      (!data.expiresAt || Date.parse(data.expiresAt)>Date.now());
+  }
+  let expiresAt=0;
 
   function clearUnknown(message) {
     activeSchedule=null;
+    expiresAt=0;
     followingDay=undefined;
     el('available').hidden=true;
     el('empty').hidden=!selectedQueue;
@@ -235,7 +248,7 @@ ${preview?previewLoading:''}
   }
 
   function validate(data, future=tomorrow) {
-    if(data.kind!=='schedule' || !(future ? data.state==='future_schedule' : ['scheduled_off','scheduled_on'].includes(data.state)))return false;
+    if(!(Date.parse(data.expiresAt)>Date.now()) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : ['scheduled_off','scheduled_on'].includes(data.state)))return false;
     if(!Array.isArray(data.periods) || data.periods.length<1)return false;
     let cursor=0;
     for(const p of data.periods) {
@@ -261,13 +274,13 @@ ${preview?previewLoading:''}
   // The last period can continue past midnight. Only a different state is a change.
   async function loadFollowingDay(today,request) {
     const date=nextDate(today.date);
-    const params=new URLSearchParams({queue:today.queue,date});
+    const url=scheduleURL(today.queue,date);
     let verified=null;
     try {
-      const response=await fetch('/api/v1/schedule?'+params,{cache:'no-store',signal:request.signal});
+      const response=await fetch(url,{cache:'no-store',signal:request.signal});
       if(response.ok) {
         const data=await response.json();
-        if(data.date===date && data.queue===today.queue && validate(data,true))verified=data;
+        if(sameResponse(data,date) && data.queue===today.queue && validate(data,true))verified=data;
       }
     } catch { /* Keep today's verified intervals if tomorrow is unavailable. */ }
     if(request!==pending || today!==activeSchedule || today.date!==kyivDate())return;
@@ -355,6 +368,20 @@ ${preview?previewLoading:''}
   }
   function updateDialClock() {
     if(document.hidden || home.hidden || !hasCoverage())return;
+    if(mappingDay!==kyivDate()) {
+      const version=mappingVersion();
+      mappingDay=kyivDate();
+      if (place && version!==mappingVersion()) { choosePlace(place); return; }
+    }
+    if(expiresAt && expiresAt<=Date.now()) {
+      resetDisplay();
+      load();
+      return;
+    }
+    if(followingDay && Date.parse(followingDay.expiresAt)<=Date.now()) {
+      followingDay=null;
+      if (activeSchedule) renderChange(activeSchedule.periods.at(-1));
+    }
     if(el('day').dateTime!==scheduleDate()) {
       load();
       return;
@@ -414,7 +441,7 @@ ${preview?previewLoading:''}
 
   ${preview ? catalogBoot : 'const national = null;'}
   const settlements=${preview?'[]':JSON.stringify(settlements).replace(/</g,'\\u003c')};
-  const directory=${JSON.stringify(preview?coverage:addressDirectory).replace(/</g,'\\u003c')};
+  const providers=${JSON.stringify(providers).replace(/</g,'\\u003c')};
   let pending=null;
   ${pickerScript}
   async function load() {
@@ -425,18 +452,25 @@ ${preview?previewLoading:''}
     el('reload').disabled=true;
     const date=scheduleDate();
     if(date!==el('day').dateTime)resetDisplay();
-    const params=new URLSearchParams();
-    if(selectedQueue!=='1.1')params.set('queue',selectedQueue||'all');
-    if(tomorrow)params.set('date',date);
-    const url='/api/v1/schedule'+(params.size?'?'+params:'');
+    const url=scheduleURL(selectedQueue||'all',date);
     try {
       const response=await fetch(url,{cache:'no-store',signal:request.signal});
       if(!response.ok)throw Error();
       const data=await response.json();
-      if(request!==pending)return;
-      if(!selectedQueue) { showOverview(data); return; }
+      if(request!==pending || date!==scheduleDate())return;
+      if(!sameResponse(data,date))throw Error();
+      expiresAt=Date.parse(data.expiresAt)||0;
+      if(!selectedQueue) { showSource(null); showOverview(data); return; }
       if(data.date!==date || data.queue!==selectedQueue || !validate(data)) {
-        clearUnknown(data.reason==='stale'?'Графік уточнюється':'Графік поки недоступний');
+        const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
+          data.reason==='stale' ? 'Графік уточнюється' :
+          data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
+          tomorrow && data.reason==='not_published' ? 'Графік на завтра ще не опубліковано' : 'Графік поки недоступний';
+        clearUnknown(info);
+        if(data.reason==='suspended') {
+          expiresAt=Date.parse(data.expiresAt)||0;
+          showSource(data.sourceUrl);
+        }
         return;
       }
       show(data);
@@ -458,7 +492,7 @@ ${preview?previewLoading:''}
   el('tomorrow').addEventListener('click',()=>setDay(true));
   setInterval(updateDialClock,1000);
   el('reload').addEventListener('click',load);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateDialClock();load();}});
   setInterval(()=>{if(!document.hidden)load();}, 2*60*1000);
   if (!home.hidden && hasCoverage()) {
     resetDisplay();
@@ -472,10 +506,10 @@ ${preview?previewLoading:''}
 }
 
 const HTML = renderLanding(false);
-let previewHTML;
-export function landingResponse({preview=false}={}) {
-  if (preview) previewHTML ??= renderLanding(true);
-  return new Response(preview ? previewHTML : HTML, {status: 200, headers: {
+const previewHTML=renderLanding(true);
+export function landingResponse({preview=false,operators=liveOperators}={}) {
+  const html=preview && operators!==liveOperators ? renderLanding(true,operators) : preview ? previewHTML : HTML;
+  return new Response(html, {status: 200, headers: {
     ...(preview ? {'X-Robots-Tag':'noindex, nofollow'} : {}),
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
