@@ -20,7 +20,13 @@ const ticks = Array.from({length:60},(_,i)=>{
   return `<path d="M60 5v${major?10:5}" transform="rotate(${i*6} 60 60)" stroke="${major?'#86868b':'#454548'}"/>`;
 }).join('');
 
-export const locationMarkup = `
+const regionPicker = `<div id="region" class="region-filter">
+  <span id="region-label">Усі області</span>
+  <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+  <select id="region-select" aria-label="Область"><option value="">Усі області</option></select>
+</div>`;
+
+export const locationMarkup = preview => `
   <div class="location-content">
     <svg class="locator" viewBox="0 0 120 120" fill="none" aria-hidden="true">
       <g stroke-width="1.6" stroke-linecap="round">${ticks}</g>
@@ -28,7 +34,7 @@ export const locationMarkup = `
       <path fill="currentColor" fill-rule="evenodd" d="M60 31a24 24 0 0 0-24 24c0 16.8 18.7 33.4 22.5 36.4a2.4 2.4 0 0 0 3 0C65.3 88.4 84 71.8 84 55a24 24 0 0 0-24-24Zm0 9h11L61 52h11L53 69l6-13H49Z"/>
     </svg>
     <h1 id="location-title">Де ви живете?</h1>
-    <p id="region">Черкаська область</p>
+    ${preview ? regionPicker : '<p id="region">Черкаська область</p>'}
     ${searchField('settlement','Місто, селище чи село','settlement-select')}
   </div>`;
 
@@ -39,7 +45,7 @@ export const pickerMarkup = `
       <span id="place-name"></span>
       <span id="edit-place">Змінити</span>
     </button>
-    <div class="queue-field">
+    <div class="queue-field" id="queue-field">
       <label for="queue-select">Підчерга</label>
       <span id="queue-value" aria-hidden="true"></span>
       <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
@@ -49,7 +55,7 @@ export const pickerMarkup = `
   <button id="address-toggle" type="button" aria-expanded="false" aria-controls="address-fields">
     <svg class="icon" aria-hidden="true"><use href="#search"/></svg>Знайти підчергу
   </button>
-  <div class="wide">
+  <div class="wide" id="address-panel">
     <div class="place-meta">
       <p id="place-info" role="status" hidden></p>
       <button id="compare-again" type="button" hidden>Порівняти</button>
@@ -118,6 +124,8 @@ export const pickerScript = String.raw`
     let items = [];
     let active = -1;
     let committed = '';
+    const countrySearch = national && id==='settlement';
+    let query = '';
 
     function close() {
       active = -1;
@@ -137,14 +145,15 @@ export const pickerScript = String.raw`
     }
     function suggest() {
       close();
-      const query = id==='street' ? streetKey(input.value) : searchKey(input.value);
+      query = id==='street' ? streetKey(input.value) : searchKey(input.value);
       clear.hidden = !input.value;
       message(hint,'');
-      if (minimum && (query.match(/\p{L}/gu)||[]).length < minimum) {
-        return;
-      }
-      items = getItems().filter(item=>searchKey(item.name).includes(query));
+      const letters = (query.match(/\p{L}/gu)||[]).length;
+      if (letters < (countrySearch ? 2 : minimum)) return;
+      items = countrySearch ? national.find(input.value,el('region-select').value)
+        : getItems().filter(item=>searchKey(item.name).includes(query));
       if (!items.length) {
+        if (letters<minimum) return;
         message(hint, 'Збігів немає');
         return;
       }
@@ -154,12 +163,28 @@ export const pickerScript = String.raw`
         if (key.startsWith(query)) return item.city ? 1 : 2;
         return 3;
       };
-      items.sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name,'uk'));
+      if (!countrySearch) items.sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name,'uk'));
+      list.replaceChildren();
+      appendOptions();
+      list.hidden = false;
+      list.scrollTop = 0;
+      input.setAttribute('aria-expanded','true');
+    }
+    // Large country-wide results grow as the user scrolls or navigates with arrows.
+    function appendOptions(target=0) {
+      const startIndex = list.children.length;
+      if (startIndex>=items.length) return;
+      const limit = countrySearch ? Math.min(items.length,Math.max(startIndex+180,target+1)) : items.length;
       const fragment = document.createDocumentFragment();
-      items.forEach((item,index)=>{
+      for(let index=startIndex; index<limit; index++) {
+        const item = items[index];
         const option = document.createElement('li');
         option.id = id+'-choice-'+index;
         option.setAttribute('role','option');
+        if (countrySearch) {
+          option.setAttribute('aria-setsize',String(items.length));
+          option.setAttribute('aria-posinset',String(index+1));
+        }
         option.setAttribute('aria-selected','false');
         const start = item.name.toLocaleLowerCase('uk').indexOf(query);
         if (query && start>=0) {
@@ -169,12 +194,12 @@ export const pickerScript = String.raw`
         if (item.caption) option.append(makeNode('small','',item.caption));
         option.addEventListener('click',()=>pick(item));
         fragment.append(option);
-      });
-      list.replaceChildren(fragment);
-      list.hidden = false;
-      list.scrollTop = 0;
-      input.setAttribute('aria-expanded','true');
+      }
+      list.append(fragment);
     }
+    if (countrySearch) list.addEventListener('scroll',()=>{
+      if (!list.hidden && list.scrollHeight-list.scrollTop < list.clientHeight*2) appendOptions();
+    });
     input.addEventListener('input',()=>{
       if (committed) {
         committed = '';
@@ -187,6 +212,7 @@ export const pickerScript = String.raw`
       else suggest();
     });
     input.addEventListener('keydown',event=>{
+      if (event.isComposing) return;
       if (event.key==='Escape' && !list.hidden) {
         event.preventDefault();
         event.stopPropagation();
@@ -196,7 +222,9 @@ export const pickerScript = String.raw`
       if (event.key==='Enter' && !list.hidden) {
         event.preventDefault();
         if (active<0 && id==='settlement' && items.length>1) {
-          const exact = items.filter(item=>searchKey(item.name)===searchKey(input.value));
+          const key = countrySearch ? placeKey(input.value) : searchKey(input.value);
+          const exact = items.filter(item=>countrySearch
+            ? item.key===key || item.former.includes(key) : searchKey(item.name)===key);
           if (exact.length!==1) return;
           pick(exact[0]);
         } else pick(items[Math.max(0,active)]);
@@ -208,6 +236,7 @@ export const pickerScript = String.raw`
       if (list.hidden) return;
       if (active>=0) list.children[active].setAttribute('aria-selected','false');
       active = event.key==='ArrowDown' ? (active+1)%items.length : (active<=0 ? items.length-1 : active-1);
+      if (active>=list.children.length) appendOptions(active);
       const option = list.children[active];
       option.setAttribute('aria-selected','true');
       input.setAttribute('aria-activedescendant',option.id);
@@ -223,7 +252,7 @@ export const pickerScript = String.raw`
       onChoose(null);
       input.focus();
     });
-    return {setValue};
+    return {setValue,suggest};
   }
 
   const home = el('home');
@@ -233,7 +262,7 @@ export const pickerScript = String.raw`
   const house = el('house');
   const addressToggle = el('address-toggle');
   const validQueues = Array.from({length:12},(_,i)=>String(Math.floor(i/2)+1)+'.'+String(i%2+1));
-  const places = settlements.map(s=>({
+  const places = national?.places || settlements.map(s=>({
     id:s.id, name:s.name, city:s.type==='місто',
     caption:s.type+' · '+s.community+' громада · '+s.district+' район'
   }));
@@ -243,7 +272,8 @@ export const pickerScript = String.raw`
   const inSeason = currentDate>=directory.start && currentDate<directory.end;
   const placeData = place => inSeason && place ? directory.places[place.id] : null;
   let manual = false;
-  const queuesFor = place => manual ? validQueues : placeData(place)?.queues || validQueues;
+  const hasCoverage = () => !national || !place || place.region==='UA71';
+  const queuesFor = place => !hasCoverage() ? [] : manual ? validQueues : placeData(place)?.queues || validQueues;
   const suggestionsFor = place => (inSeason && place && directory.suggestions[place.id]) || [];
   let place = null;
   let selectedQueue = '';
@@ -258,9 +288,48 @@ export const pickerScript = String.raw`
     if (item) leavePicker(item);
   });
 
-  function setExpanded(open) {
+  if (national) {
+    const filter = el('region-select');
+    filter.addEventListener('change',()=>{
+      el('region-label').textContent = filter.selectedOptions[0].text;
+      const input = el('settlement-search');
+      if (document.activeElement===input) placeBox.suggest();
+      else input.focus();
+    });
+  }
+
+  let streetRequest;
+  async function setExpanded(open) {
     el('address-fields').hidden = !open;
     addressToggle.setAttribute('aria-expanded',String(open));
+    streetRequest?.abort();
+    streetRequest = null;
+    const data = placeData(place);
+    if (!open || !data?.hasStreets || data.streets) return;
+    const request = new AbortController();
+    streetRequest = request;
+    const input = el('street-search');
+    input.disabled = true;
+    input.placeholder = 'Завантажуємо вулиці…';
+    message(el('address-result'),'');
+    try {
+      const response = await fetch('/ukraine/addresses/'+place.id,{signal:request.signal});
+      if (!response.ok) throw Error('No addresses');
+      const result = await response.json();
+      if (streetRequest!==request) return;
+      if (result.id!==place.id || result.asOf!==directory.asOf || !result.streets) throw Error('Address mismatch');
+      data.streets = result.streets;
+      input.disabled = false;
+      if (!home.hidden && document.activeElement===addressToggle) input.focus();
+    } catch {
+      if (streetRequest!==request) return;
+      message(el('address-result'),'Вулиці поки недоступні. Спробуйте ще раз.');
+    } finally {
+      if (streetRequest===request) {
+        input.placeholder = 'Вулиця';
+        streetRequest = null;
+      }
+    }
   }
 
   function selectStreet(item) {
@@ -331,7 +400,16 @@ export const pickerScript = String.raw`
     el('edit-place').hidden = !place;
     const queues = queuesFor(place);
     const data = placeData(place);
-    const hasStreets = data && Object.keys(data.streets).length>0;
+    const hasStreets = data && (data.hasStreets || Object.keys(data.streets || {}).length>0);
+    if (national) {
+      const unavailable = !hasCoverage();
+      home.classList.toggle('without-schedule',unavailable);
+      for (const id of ['queue-field','address-panel','schedule','site-footer']) el(id).hidden = unavailable;
+      el('no-coverage').hidden = !unavailable;
+      message(el('coverage-place'),unavailable && !place.capital ? place.caption : '');
+      el('street-search').disabled = false;
+      el('street-search').placeholder = 'Вулиця';
+    }
     const options = queues.map(q=>new Option(q,q));
     if (place && (queues.length>1 || data?.note)) {
       const prompt = new Option('Підчерга','');
@@ -414,13 +492,15 @@ export const pickerScript = String.raw`
     el('dial-queue').textContent = selectedQueue;
   }
 
+  const settlementKey = national ? 'lightflow.ukraine.settlement' : 'lightflow.settlement';
+  const queueKey = national ? 'lightflow.ukraine.queue' : 'lightflow.queue';
   function changeQueue(queue) {
     if (queue && !queuesFor(place).includes(queue)) return;
     selectedQueue = queue;
     if (place) {
       try {
-        localStorage.setItem('lightflow.settlement',place.id);
-        localStorage.setItem('lightflow.queue',selectedQueue);
+        localStorage.setItem(settlementKey,place.id);
+        localStorage.setItem(queueKey,selectedQueue);
       } catch {}
     }
     const url = new URL(location.href);
@@ -442,6 +522,10 @@ export const pickerScript = String.raw`
   });
 
   function showPicker(changing) {
+    if (national) {
+      el('region-select').value = '';
+      el('region-label').textContent = 'Усі області';
+    }
     pending?.abort();
     pending = null;
     home.hidden = true;
@@ -500,17 +584,17 @@ export const pickerScript = String.raw`
   const requestedQueue = new URLSearchParams(location.search).get('queue');
   let savedQueue;
   try {
-    const id = localStorage.getItem('lightflow.settlement');
+    const id = localStorage.getItem(settlementKey);
     place = places.find(item=>item.id===id) || null;
-    savedQueue = localStorage.getItem('lightflow.queue');
+    savedQueue = localStorage.getItem(queueKey);
   } catch {}
 
   // A shared schedule can be viewed without a profile. A stored queue alone is not a location.
   if (validQueues.includes(requestedQueue)) {
-    if (requestedQueue!==savedQueue) place = null;
+    if (requestedQueue!==savedQueue || !hasCoverage()) place = null;
     selectedQueue = requestedQueue;
   } else if (place) {
-    selectedQueue = validQueues.includes(savedQueue) ? savedQueue : autoQueue(place);
+    selectedQueue = hasCoverage() && validQueues.includes(savedQueue) ? savedQueue : autoQueue(place);
   }
   if (place || selectedQueue) {
     manual = !!(placeData(place) && selectedQueue && !placeData(place).queues.includes(selectedQueue));
