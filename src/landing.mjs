@@ -205,9 +205,10 @@ ${catalogLoading}
     if (!operator) return;
     const known=typeof url==='string' && operator.links.some(prefix=>url.startsWith(prefix));
     const telegram=known && operator.id==='cherkasy' && /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
-    const media=known && (operator.id!=='cherkasy' ? url===operator.source : /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
+    const backup=operator.id==='dtek-kyiv' && operator.links[1] && url===operator.links[1];
+    const media=known && (operator.id!=='cherkasy' ? operator.links.includes(url) : /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
     el('source-link').href=media||telegram ? url : operator.source;
-    el('source-name').textContent=telegram ? 'Telegram обленерго' : operator.name;
+    el('source-name').textContent=telegram ? 'Telegram обленерго' : backup ? 'YASNO · Київ' : operator.name;
   }
 
   function scheduleURL(queue,date) {
@@ -456,7 +457,7 @@ ${catalogLoading}
       if(request!==pending || date!==scheduleDate())return;
       if(!sameResponse(data,date))throw Error();
       expiresAt=Date.parse(data.expiresAt)||0;
-      if(!selectedQueue) { showSource(null); showOverview(data); return; }
+      if(!selectedQueue) { showSource(data.sourceUrl); showOverview(data); return; }
       if(data.date!==date || data.queue!==selectedQueue || !validate(data)) {
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :

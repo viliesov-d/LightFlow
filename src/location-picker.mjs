@@ -68,7 +68,7 @@ export const pickerMarkup = `
       <button id="all-queues" type="button" hidden>Інша підчерга</button>
     </div>
     <div id="address-fields" hidden>
-      <div class="address-fields">
+      <div id="primary-address" class="address-fields">
         ${searchField('street','Вулиця','street-list')}
         <div class="field house-field">
           <input id="house" type="text" aria-label="Будинок" autocomplete="off" autocapitalize="characters"
@@ -76,6 +76,18 @@ export const pickerMarkup = `
           <datalist id="house-options"></datalist>
         </div>
       </div>
+      <form id="kyiv-backup" autocomplete="off" hidden>
+        <div class="address-fields">
+          <input id="backup-street" type="text" placeholder="Вулиця" aria-label="Вулиця в Києві" maxlength="100" required>
+          <div class="field house-field">
+            <input id="backup-number" type="text" placeholder="Будинок" aria-label="Номер будинку в Києві" maxlength="16" required>
+          </div>
+        </div>
+        <div class="address-actions">
+          <span>Адресу отримає YASNO</span>
+          <button id="backup-submit" type="submit">Знайти</button>
+        </div>
+      </form>
       <div class="address-actions">
         <p id="address-result" role="status"></p>
         <button type="button" id="retry-address" hidden>Повторити</button>
@@ -339,6 +351,10 @@ export const pickerScript = String.raw`
   ${remoteAddressScript}
   let streetRequest;
   async function setExpanded(open) {
+    el('kyiv-backup').hidden=true;
+    el('primary-address').hidden=false;
+    el('backup-street').value='';
+    el('backup-number').value='';
     el('address-fields').hidden = !open;
     addressToggle.setAttribute('aria-expanded',String(open));
     streetRequest?.abort();

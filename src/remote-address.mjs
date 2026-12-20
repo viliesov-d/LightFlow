@@ -1,4 +1,4 @@
-// Only send confirmed menu selections. Ignore late responses after a change.
+// Normal requests use menu selections. The separate Kyiv form requires explicit submission.
 export const remoteAddressScript=String.raw`
   const lookupButton=el('lookup-house');
   const retryAddress=el('retry-address');
@@ -8,6 +8,7 @@ export const remoteAddressScript=String.raw`
     addressRequest?.abort();
     addressRequest=null;
     lookupButton.disabled=false;
+    el('backup-submit').disabled=false;
     retryAddress.hidden=true;
   }
   const remoteAddress=()=>directory?.remote && !!placeData(place);
@@ -27,6 +28,15 @@ export const remoteAddressScript=String.raw`
     retryAddress.hidden=!retry;
     const result=el('address-result');
     result.textContent=text;
+    if (operator.id==='dtek-kyiv' && place?.id==='UA80000000000093317') {
+      retryAddress.hidden=true;
+      lookupButton.hidden=true;
+      el('primary-address').hidden=true;
+      el('kyiv-backup').hidden=false;
+      el('backup-street').value=street?.name || '';
+      result.textContent='';
+      return;
+    }
     if (operator.id.startsWith('dtek-')) {
       const link=makeNode('a','','Перевірити на сайті ДТЕК ↗');
       link.href=operator.source;
@@ -35,6 +45,33 @@ export const remoteAddressScript=String.raw`
       result.append(' ',link);
     }
   }
+  el('kyiv-backup').addEventListener('input',()=>{
+    cancelLookup();
+    el('address-result').textContent='';
+  });
+  el('kyiv-backup').addEventListener('submit',async event=>{
+    event.preventDefault();
+    if (el('kyiv-backup').hidden || operator?.id!=='dtek-kyiv' || place?.id!=='UA80000000000093317') return;
+    cancelLookup();
+    const request=addressRequest=new AbortController();
+    const result=el('address-result');
+    el('backup-submit').disabled=true;
+    result.textContent='Шукаємо підчергу…';
+    try {
+      const response=await fetch('/ukraine/addresses/yasno-kyiv',{
+        method:'POST',headers:{'Content-Type':'application/json'},signal:request.signal,
+        body:JSON.stringify({id:place.id,street:el('backup-street').value,number:normalizeHouse(el('backup-number').value)})
+      });
+      const data=await response.json();
+      if (addressRequest!==request) return;
+      if (response.ok && operator.queues.includes(data.queue)) useQueue(data.queue);
+      else result.textContent=response.status===503?'YASNO поки недоступний':'Уточніть назву вулиці та номер будинку';
+    } catch {
+      if (addressRequest===request) result.textContent='Не вдалося отримати дані. Спробуйте ще раз.';
+    } finally {
+      if (addressRequest===request) cancelLookup();
+    }
+  });
   async function requestAddress(houseId) {
     cancelLookup();
     const request=addressRequest=new AbortController();
