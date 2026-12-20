@@ -152,3 +152,12 @@ test('a link to an inactive operator never opens the previously selected Cherkas
   assert.deepEqual(site.calls,[catalogURL]);
   assert.equal(site.stored.get('lightflow.ukraine.queue'),'5.1');
 });
+test('Kirovohrad offers address lookup only for mapped codes and never adopts a stored legacy queue',async()=>{
+  for(const [place,hidden] of [['UA35040210010019355',false],['UA35020070010065136',true]]) {
+    const site=open({preview:true,place,queue:'1.1'});
+    await site.ready;
+    assert.equal(site.element('address-toggle').hidden,hidden);
+    assert.equal(site.element('source-name').textContent,'Кіровоградобленерго');
+    assert.deepEqual(site.calls,[catalogURL,'/api/v2/schedule?operator=kirovohrad&queue=all&date=2026-12-19']);
+  }
+});

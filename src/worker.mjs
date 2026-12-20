@@ -69,7 +69,7 @@ export function viewSchedule(record, date, at = new Date(), queue = QUEUE, regio
 
 // Public Node helper retained for the existing Cherkasy probes.
 export async function syncSchedules(env,options={}) {
-  return (await syncOperators(env,options)).cherkasy;
+  return (await syncOperators(env,{...options,operators:liveOperators.filter(o=>o.id===REGION)})).cherkasy;
 }
 
 // Persist only a sparse heartbeat, to stay within Cloudflare KV Free write limits.
@@ -115,12 +115,22 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           'Access-Control-Max-Age': '86400'
         }});
       }
+      const url = new URL(request.url);
+      if (request.method==='POST' && url.pathname==='/ukraine/addresses/kirovohrad') {
+        const op=operators.find(o=>o.id==='kirovohrad');
+        return op?.addressLookup ? op.addressLookup(request,null,kyivClock(now()).date,fetcher) : jsonResponse({error:'not_found'},404);
+      }
       if (request.method !== 'GET') return jsonResponse({error: 'method_not_allowed'}, 405);
 
-      const url = new URL(request.url);
       if (url.pathname === '/') return landingResponse();
       if (url.pathname==='/ukraine' || url.pathname==='/ukraine/') return landingResponse({preview:true,operators});
-      if (url.pathname.startsWith('/ukraine/')) return directoryResponse(url.pathname,url.searchParams.get('operator')??'cherkasy',operators);
+      if (url.pathname.startsWith('/ukraine/')) {
+        const id=url.searchParams.get('operator')??'cherkasy';
+        const op=operators.find(o=>o.id===id);
+        const placeId=/^\/ukraine\/addresses\/(UA\d{17})$/.exec(url.pathname)?.[1];
+        if (op?.addressLookup && placeId) return op.addressLookup(request,placeId,kyivClock(now()).date,fetcher);
+        return directoryResponse(url.pathname,id,operators);
+      }
       if (url.pathname === '/manifest.webmanifest') return manifestResponse();
       if (url.pathname === '/apple-touch-icon.png') return touchIconResponse();
       const at = now();

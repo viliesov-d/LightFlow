@@ -1,3 +1,5 @@
+import { remoteAddressScript } from './remote-address.mjs';
+
 function searchField(id, label, listId) {
   return `<div class="field">
     <div class="control">
@@ -72,6 +74,7 @@ export const pickerMarkup = `
       </div>
       <div class="address-actions">
         <p id="address-result" role="status"></p>
+        <button type="button" id="lookup-house" hidden>Знайти</button>
         <button type="button" id="use-address" hidden>Графік <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
       </div>
     </div>
@@ -151,7 +154,7 @@ export const pickerScript = String.raw`
       const letters = (query.match(/\p{L}/gu)||[]).length;
       if (letters < (countrySearch ? 2 : minimum)) return;
       items = countrySearch ? national.find(input.value,el('region-select').value)
-        : getItems().filter(item=>searchKey(item.name).includes(query));
+        : getItems().filter(item=>searchKey(item.name).includes(query) || (id==='street' && streetKey(item.name).includes(query)));
       if (!items.length) {
         if (letters<minimum) return;
         message(hint, 'Збігів немає');
@@ -312,11 +315,17 @@ export const pickerScript = String.raw`
     });
   }
 
+  ${remoteAddressScript}
   let streetRequest;
   async function setExpanded(open) {
     el('address-fields').hidden = !open;
     addressToggle.setAttribute('aria-expanded',String(open));
     streetRequest?.abort();
+    cancelLookup();
+    if (!open && directory?.remote) {
+      streetBox.setValue('');
+      selectStreet(null);
+    }
     streetRequest = null;
     const data = placeData(place);
     if (!open || !data?.hasStreets || data.streets) return;
@@ -334,6 +343,7 @@ export const pickerScript = String.raw`
       if (streetRequest!==request) return;
       if (result.operator!==operator.id || result.id!==place.id || result.asOf!==directory.asOf || !result.streets) throw Error('Address mismatch');
       data.streets = result.streets;
+      if (remoteAddress()) updateRemoteAddress();
       input.disabled = false;
       if (!home.hidden && document.activeElement===addressToggle) input.focus();
     } catch {
@@ -348,8 +358,20 @@ export const pickerScript = String.raw`
   }
 
   function selectStreet(item) {
+    cancelLookup();
+    lookupButton.hidden=true;
+    remoteHouses=[];
     street = item;
     house.value = '';
+    if (remoteAddress()) {
+      house.disabled=true;
+      addressQueue='';
+      el('house-options').replaceChildren();
+      el('use-address').hidden=true;
+      if (item) requestAddress();
+      else updateRemoteAddress();
+      return;
+    }
     const houses = new Set();
     for (const numbers of Object.values(item?.entries || {})) {
       for (const n of numbers.split(',')) if (n && !n.includes('-')) houses.add(n);
@@ -366,6 +388,11 @@ export const pickerScript = String.raw`
     apply.hidden = true;
     addressQueue = '';
     result.replaceChildren();
+    if (remoteAddress()) {
+      cancelLookup();
+      updateRemoteAddress();
+      return;
+    }
     if (!street) return;
     const keys = Object.keys(street.entries);
     const number = normalizeHouse(house.value);
@@ -392,15 +419,17 @@ export const pickerScript = String.raw`
 
   house.addEventListener('input',displayAddress);
   house.addEventListener('keydown',event=>{
-    if (event.key==='Enter' && addressQueue) el('use-address').click();
+    if (event.key!=='Enter' || event.isComposing) return;
+    if (!lookupButton.hidden) lookupButton.click();
+    else if (addressQueue) el('use-address').click();
   });
-  el('use-address').addEventListener('click',()=>{
-    if (!addressQueue)return;
-    changeQueue(addressQueue);
+  el('use-address').addEventListener('click',()=>{ if(addressQueue) useQueue(addressQueue); });
+  function useQueue(queue) {
+    changeQueue(queue);
     setExpanded(false);
     addressToggle.focus({preventScroll:true});
     el('schedule').scrollIntoView({block:'nearest'});
-  });
+  }
   addressToggle.addEventListener('click',()=>{
     if (!place) {
       startChange(true);
@@ -432,7 +461,7 @@ export const pickerScript = String.raw`
       options.unshift(prompt);
     }
     queueSelect.replaceChildren(...options);
-    el('all-queues').hidden = !data;
+    el('all-queues').hidden = !data?.queues;
     el('all-queues').textContent = manual ? 'Місцеві підчерги' : 'Інша підчерга';
     addressToggle.hidden = !!place && !hasStreets;
     streetBox.setValue('');
@@ -486,7 +515,7 @@ export const pickerScript = String.raw`
 
   function autoQueue(item) {
     const data = placeData(item);
-    return data?.queues.length===1 && !data.note ? data.queues[0] : '';
+    return data?.queues?.length===1 && !data.note ? data.queues[0] : '';
   }
 
   function choosePlace(item, useManual=false) {
@@ -505,7 +534,7 @@ export const pickerScript = String.raw`
     el('compare-again').hidden = !place || !selectedQueue || queuesFor(place).length===1;
     el('queue-overview').hidden = !!selectedQueue;
     el('queue-rows').replaceChildren();
-    el('overview-title').textContent = placeData(place) && !manual ? 'Відключення' : 'Підчерги оператора';
+    el('overview-title').textContent = placeData(place)?.queues && !manual ? 'Відключення' : 'Підчерги оператора';
     message(el('overview-info'),'Оновлюємо…');
     el('dial-queue').textContent = selectedQueue;
   }
@@ -551,6 +580,7 @@ export const pickerScript = String.raw`
     }
     pending?.abort();
     pending = null;
+    if (directory?.remote) setExpanded(false);
     home.hidden = true;
     locationScreen.hidden = false;
     cancelLocation.hidden = !changing;
@@ -630,7 +660,7 @@ export const pickerScript = String.raw`
     selectedQueue=matchesProfile ? savedQueue : autoQueue(place);
   }
   if (place || selectedQueue) {
-    manual = !!(placeData(place) && selectedQueue && !placeData(place).queues.includes(selectedQueue));
+    manual = !!(placeData(place)?.queues && selectedQueue && !placeData(place).queues.includes(selectedQueue));
     renderPlace();
     updateQueueLabel();
     if (history.state?.lightflowPicker) showPicker(true);
