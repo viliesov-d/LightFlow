@@ -14,7 +14,7 @@ const previewScript = new Script(previewHtml.match(/<script>([\s\S]*?)<\/script>
 const idOf = name => settlements.find(p => p.name===name).id;
 
 // Run the shipped bootstrap and its timers with no network and a fixed directory season.
-async function open({place, queue, operator, mapping, compiled, search='', blocked=false, preview=false}={}) {
+async function open({place, queue, operator, mapping, compiled, overview, search='', blocked=false, preview=false}={}) {
   const stored = new Map([['lightflow.settlement',place],['lightflow.queue',queue]]);
   if (preview) {
     stored.set('lightflow.ukraine.settlement',place);
@@ -29,7 +29,7 @@ async function open({place, queue, operator, mapping, compiled, search='', block
   function element(id) {
     if (!nodes.has(id)) nodes.set(id,{
       hidden:true, classList:{toggle(){}}, add(){}, addEventListener(name,fn){this[name]=fn;},
-      append(item){this.children.push(item);}, setAttribute(name,value){this[name]=value;}, removeAttribute(){},
+      children:[], append(...items){this.children.push(...items);}, setAttribute(name,value){this[name]=value;}, removeAttribute(){},
       querySelector(){return this.children.find(item=>item['aria-pressed']==='true');}, focus(){},
       replaceChildren(...items){ this.children=items; }, dataset:{}
     });
@@ -49,7 +49,7 @@ async function open({place, queue, operator, mapping, compiled, search='', block
     },
     Date:class extends Date { constructor(...args) { super(...(args.length?args:['2026-12-19T08:00:00Z'])); } },
     AbortController, URL, URLSearchParams,
-    fetch(url) { calls.push(url); return url===catalogURL ? directoryResponse(url) : new Promise(()=>{}); },
+    fetch(url) { calls.push(url); return url===catalogURL ? directoryResponse(url) : overview ? Response.json(overview) : new Promise(()=>{}); },
     setInterval(handle) { timers.push(handle); }
   });
   return {element, stored, calls, tick(){ for(const run of timers)run(); }};
@@ -197,4 +197,19 @@ test('Kyiv city, region and Odesa never restore another network’s 1.1',async()
     const restored=await open({place,operator:id,queue:'1.1'});
     assert.equal(restored.calls.at(-1),'/api/v2/schedule?operator='+id+'&queue=1.1&date=2026-12-19');
   }
+});
+test('a whole unavailable operator shows one message while manual choice remains available',async()=>{
+  const operator='dtek-kyiv-region';
+  const place='UA32060050010081797';
+  const ids=operators.find(op=>op.id===operator).queues;
+  const queues=Object.fromEntries(ids.map(id=>[id,null]));
+  const overview={operator,date:'2026-12-19',queues};
+  const site=await open({place,operator,overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(site.element('overview-info').textContent,/Не вдалося підтвердити/);
+  assert.equal(site.element('queue-rows').children.length,0);
+  assert.equal(site.element('queue-select').children.length,13);
+  const partial=await open({place,operator,overview:{...overview,queues:{...queues,'1.1':[]}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(partial.element('queue-rows').children.length,12);
 });

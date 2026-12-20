@@ -537,9 +537,17 @@ export const pickerScript = String.raw`
       message(el('overview-info'),'Графіки поки недоступні');
       return;
     }
+    const queues = queuesFor(place);
+    if (queues.length && queues.every(q=>!Array.isArray(data.queues[q]))) {
+      const all=reason=>queues.every(q=>data.reasons?.[q]===reason);
+      const status=all('suspended') ? 'Дію графіка призупинено'
+        : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
+        : 'Не вдалося підтвердити графік. Спробуйте оновити пізніше.';
+      message(el('overview-info'),status);
+      return;
+    }
     message(el('overview-info'),'');
     const suggested = suggestionsFor(place);
-    const queues = queuesFor(place);
     for (const q of [...suggested,...queues.filter(x=>!suggested.includes(x))]) {
       const row = makeNode('button','queue-row'+(suggested.includes(q)?' suggested':''));
       row.type = 'button';
