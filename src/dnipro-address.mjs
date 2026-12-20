@@ -1,5 +1,5 @@
 import index from '../web-data/dnipro.json' with {type:'json'};
-import { dtekSource, dtekGroups, cekAddresses } from './dnipro.mjs';
+import { dtekSource, dtekGroups, dtekMenu, menuKey, cekAddresses } from './dnipro.mjs';
 import { readText } from './source-text.mjs';
 
 const directory=(cities,remote)=>({
@@ -74,7 +74,7 @@ async function streetHouses(page,html,city,street,fetcher) {
   return houses;
 }
 
-export async function lookupDtek(request,id,date,fetcher) {
+export async function lookupDtek(request,id,date,fetcher,kv) {
   const post=request.method==='POST';
   let streetId;
   if (post) {
@@ -89,17 +89,32 @@ export async function lookupDtek(request,id,date,fetcher) {
     } catch { return invalid(); }
   }
   if (typeof id!=='string' || !Object.hasOwn(index.dtek,id)) return missing();
-  try {
-    const page=await fetcher(dtekSource,options());
-    const html=await readText(page);
-    const city=index.dtek[id];
-    const menu=JSON.parse(html.match(/\bDisconSchedule\.streets\s*=\s*(\{[^\r\n<]+\})/)[1]);
-    const names=menu[city]?.filter(label);
-    if (!names?.length) return missing();
-    if (!post) return reply({id,operator:'dtek-dnipro',asOf:index.asOf,
-      streets:Object.fromEntries(names.map(s=>[s,s]))});
-    if (!names.includes(streetId)) return missing();
-    const houses=await streetHouses(page,html,city,streetId,fetcher);
-    return houses.length ? reply({houses}) : missing();
-  } catch { return unavailable(); }
+  const city=index.dtek[id];
+  const streetList=names=>reply({id,operator:'dtek-dnipro',asOf:index.asOf,
+    streets:Object.fromEntries(names.map(s=>[s,s]))});
+  if (!post && kv) {
+    try {
+      const cached=await kv.get(menuKey,'json');
+      const names=cached?.[city]?.filter(label);
+      if (names?.length) return streetList(names);
+    } catch { /* The live form is still available when the cache is down. */ }
+  }
+
+  // A street must still exist on the live form before querying its houses.
+  // One retry for a transient connection or server failure, never a 4xx.
+  for (let attempt=0;attempt<2;attempt++) {
+    try {
+      const page=await fetcher(dtekSource,options());
+      const html=await readText(page);
+      const names=dtekMenu(html)[city]?.filter(label);
+      if (!names?.length) return missing();
+      if (!post) return streetList(names);
+      if (!names.includes(streetId)) return missing();
+      const houses=await streetHouses(page,html,city,streetId,fetcher);
+      return houses.length ? reply({houses}) : missing();
+    } catch (error) {
+      if (/HTTP [34]|TimeoutError/.test(String(error)) || attempt) return unavailable();
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+  }
 }

@@ -122,7 +122,7 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
       let calls=0;
       let rows;
       try {
-        rows=await operator.collect({at,dates,fetcher:(url,opts)=>{
+        rows=await operator.collect({at,dates,kv,fetcher:(url,opts)=>{
           if (++calls>4) throw Error('Source request limit');
           return fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
         }});

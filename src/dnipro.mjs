@@ -28,7 +28,25 @@ export function decodeDtek(hours) {
   return outages;
 }
 
-export async function collectDtek({dates,fetcher}) {
+export const menuKey='address-menu:dtek-dnipro:v1';
+export function dtekMenu(html) {
+  const match=html.match(/\bDisconSchedule\.streets\s*=\s*(\{[^\r\n<]+\})/);
+  if (!match) throw Error('Street menu unavailable');
+  return JSON.parse(match[1]);
+}
+
+// Reuse the public street names from a successful schedule fetch. Keep no
+// form credentials, house data, search history or user-specific requests.
+async function refreshMenu(kv,html) {
+  if (await kv.get(menuKey+':fresh')) return;
+  const menu=dtekMenu(html);
+  if (!Array.isArray(menu['м. Дніпро']) || !menu['м. Дніпро'].length) return;
+  const entries=Object.entries(menu).filter(([,names])=>Array.isArray(names) && names.every(n=>typeof n==='string'));
+  await kv.put(menuKey,JSON.stringify(Object.fromEntries(entries)),{expirationTtl:86400});
+  await kv.put(menuKey+':fresh','1',{expirationTtl:21600});
+}
+
+export async function collectDtek({dates,fetcher,kv}) {
   const html=await readText(await fetcher(dtekSource));
   const fact=html.match(/\bDisconSchedule\.fact\s*=\s*(\{[^\r\n<]+\})\s*;?\s*(?:<\/script>|$)/m);
   if (!fact) throw Error('Missing daily table');
@@ -43,6 +61,10 @@ export async function collectDtek({dates,fetcher}) {
       const row={operator:'dtek-dnipro',date,queue,sourceUrl:dtekSource,sourceKind:'official_table'};
       rows.push(outages ? {...row,kind:'schedule',outages} : {...row,kind:'unknown'});
     }
+  }
+  if (kv && rows.some(r=>r.kind==='schedule')) {
+    try { await refreshMenu(kv,html); }
+    catch { console.warn('DTEK street menu refresh unavailable'); }
   }
   return rows;
 }

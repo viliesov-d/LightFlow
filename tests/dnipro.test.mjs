@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectDtek, decodeDtek, parseCek, collectCek, dtekGroups, dtekSource, cekSource } from '../src/dnipro.mjs';
+import { collectDtek, decodeDtek, menuKey, parseCek, collectCek, dtekGroups, dtekSource, cekSource } from '../src/dnipro.mjs';
 import { cekStreets } from '../src/dnipro-address.mjs';
 import { createWorker } from '../src/worker.mjs';
 import { operators, QUEUES, trustedSource } from '../src/operators.mjs';
@@ -104,4 +104,29 @@ test('DTEK street lookup checks the official menu and returns only supported gro
   assert.equal(sent[0][0],'https://www.dtek-dnem.com.ua/ua/ajax');
   assert.equal(sent[0][1].get('data[2][value]'),street);
   assert.equal(sent[0][1].get('data[3][value]'),'');
+});
+test('a successful daily fetch caches just street labels, and a cached street cannot bypass live validation',async()=>{
+  const kv=new Map();
+  const store={get:async(key,type)=>type==='json'?JSON.parse(kv.get(key)):kv.get(key),
+    put:async(key,value)=>kv.set(key,value)};
+  const names={'м. Дніпро':[street]};
+  const menu='DisconSchedule.streets = '+JSON.stringify(names);
+  const html='<meta name="csrf-token" content="private">\n'+menu+'\nDisconSchedule.fact = '+
+    JSON.stringify({data:{1797717600:{'GPV1.1':hours}}});
+  await collectDtek({dates,kv:store,fetcher:()=>new Response(html)});
+  assert.deepEqual(JSON.parse(kv.get(menuKey)),names);
+  const env={SCHEDULES:store};
+  let calls=0;
+  const worker=createWorker({now:()=>at,fetcher:()=>{
+    calls++;
+    if (calls===1) return new Response('Busy',{status:503});
+    return new Response(menu.replace(street,'вул. Інша'));
+  }});
+  const list=await worker.fetch(new Request(url+city+'?operator=dtek-dnipro'),env);
+  assert.deepEqual((await list.json()).streets,{[street]:street});
+  assert.equal(calls,0);
+  const result=await worker.fetch(new Request(url+'dtek-dnipro',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({id:city,streetId:street})}),env);
+  assert.equal(result.status,404);
+  assert.equal(calls,2);
 });

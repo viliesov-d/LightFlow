@@ -1,12 +1,14 @@
 // Only send confirmed menu selections. Ignore late responses after a change.
 export const remoteAddressScript=String.raw`
   const lookupButton=el('lookup-house');
+  const retryAddress=el('retry-address');
   let addressRequest=null;
   let remoteHouses=[];
   function cancelLookup() {
     addressRequest?.abort();
     addressRequest=null;
     lookupButton.disabled=false;
+    retryAddress.hidden=true;
   }
   const remoteAddress=()=>directory?.remote && !!placeData(place);
   function matchingHouse() {
@@ -35,6 +37,7 @@ export const remoteAddressScript=String.raw`
       const data=await response.json();
       if (request!==addressRequest) return;
       if (!response.ok) {
+        retryAddress.hidden=response.status!==503;
         result.textContent=response.status===404 ? (houseId?'Підчергу не визначено':'Немає переліку будинків')
           : 'Не вдалося отримати дані. Спробуйте ще раз.';
         return;
@@ -49,9 +52,16 @@ export const remoteAddressScript=String.raw`
       }
       offerQueues(data.queues);
     } catch {
-      if (request===addressRequest) result.textContent='Не вдалося отримати дані. Спробуйте ще раз.';
+      if (request===addressRequest) {
+        result.textContent='Не вдалося отримати дані';
+        retryAddress.hidden=false;
+      }
     } finally {
-      if (request===addressRequest) cancelLookup();
+      if (request===addressRequest) {
+        addressRequest=null;
+        lookupButton.disabled=false;
+        if (!retryAddress.hidden) lookupButton.hidden=true;
+      }
     }
   }
   function offerQueues(queues) {

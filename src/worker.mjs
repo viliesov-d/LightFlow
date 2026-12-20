@@ -126,10 +126,11 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
       if (url.pathname === '/') return landingResponse({operators});
       if (url.pathname==='/ukraine' || url.pathname==='/ukraine/') return landingResponse({preview:true,operators});
       if (url.pathname.startsWith('/ukraine/')) {
+        if (url.searchParams.getAll('operator').length>1) return jsonResponse({error:'invalid_parameters'},400);
         const id=url.searchParams.get('operator')??'cherkasy';
         const op=operators.find(o=>o.id===id);
         const placeId=/^\/ukraine\/addresses\/(UA\d{17})$/.exec(url.pathname)?.[1];
-        if (op?.addressLookup && placeId) return op.addressLookup(request,placeId,kyivClock(now()).date,fetcher);
+        if (op?.addressLookup && placeId) return op.addressLookup(request,placeId,kyivClock(now()).date,fetcher,env?.SCHEDULES);
         return directoryResponse(url.pathname,id,operators);
       }
       if (url.pathname === '/manifest.webmanifest') return manifestResponse();
