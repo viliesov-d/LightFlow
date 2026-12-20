@@ -6,6 +6,8 @@ import { collectKirovohrad, groups, source } from './kirovohrad.mjs';
 import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 
 import { collectCek, cekSource } from './dnipro.mjs';
+import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
+import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
 import { dtekNetworks, collectDtek } from './dtek.mjs';
 import { dtekAddress, cekDirectory, lookupCek } from './dtek-cek-address.mjs';
 
@@ -18,6 +20,11 @@ const adapters={
     queues:network.queues, regions:[network.region], links:[network.source],
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
+  zhytomyr:{
+    queues:QUEUES,directory:zhytomyrDirectory,regions:['UA18'],links:[zhytomyrSource],
+    collect:collectZhytomyr,addressLookup:lookupZhytomyr,
+    notice:'Можливі додаткові мережеві обмеження'
+  },
   cek:{
     queues:QUEUES, directory:cekDirectory, regions:['UA12'],
     links:[cekSource], collect:collectCek, addressLookup:lookupCek
@@ -41,7 +48,7 @@ export function trustedSource(operator,url) {
   try {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
-    if (operator.id.startsWith('dtek-') || ['kirovohrad','cek'].includes(operator.id)) return url===operator.source;
+    if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek'].includes(operator.id)) return url===operator.source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     return operator.links.some(prefix=>url.startsWith(prefix));
   } catch { return false; }

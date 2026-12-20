@@ -452,6 +452,11 @@ export const pickerScript = String.raw`
   });
   el('use-address').addEventListener('click',()=>{ if(addressQueue) useQueue(addressQueue); });
   function useQueue(queue) {
+    if (!queuesFor(place).includes(queue) && operator.queues.includes(queue)) {
+      // A current household result can supersede the imported list.
+      manual=true;
+      renderPlace();
+    }
     changeQueue(queue);
     setExpanded(false);
     addressToggle.focus({preventScroll:true});
@@ -505,7 +510,7 @@ export const pickerScript = String.raw`
       else if (!data) info = 'Підчергу не визначено';
       else if (places.some(p=>p.id!==place.id && p.name===place.name)) info = place.caption;
     }
-    message(el('place-info'),info);
+    message(el('place-info'),[info,operator?.notice].filter(Boolean).join(' · '));
   }
 
   function showOverview(data) {

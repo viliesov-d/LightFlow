@@ -3,6 +3,7 @@ import regions from '../web-data/dtek.json' with {type:'json'};
 import { dtekMenu } from './dtek.mjs';
 import { cekAddresses } from './dnipro.mjs';
 import { readText } from './source-text.mjs';
+import { reply, missing, unavailable, invalid, label, options } from './address-response.mjs';
 
 const directory=(cities,asOf,remote)=>({
   asOf, remote, localOnly:true,
@@ -18,15 +19,6 @@ export function dtekAddress(network) {
     addressLookup:(request,id,date,fetcher,kv)=>lookupDtek(network,cities,data.asOf,request,id,fetcher,kv)
   };
 }
-
-const reply=(data,status=200)=>Response.json(data,{status,headers:{
-  'Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'
-}});
-const missing=()=>reply({error:'not_found'},404);
-const unavailable=()=>reply({error:'address_source_unavailable'},503);
-const invalid=()=>reply({error:'invalid_address'},400);
-const label=s=>typeof s==='string' && s.trim() && s.length<180 && !/[<>\x00-\x1f]/u.test(s);
-const options=()=>({redirect:'manual',signal:AbortSignal.timeout(10000)});
 
 // The public CEK form embeds its current address table. Keep only exact
 // subqueues. Some rows refer to a different supplier or an entire queue.

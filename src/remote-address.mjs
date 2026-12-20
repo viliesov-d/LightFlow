@@ -73,7 +73,10 @@ export const remoteAddressScript=String.raw`
     }
   }
   function offerQueues(queues) {
-    if (!queues.length || !queues.every(q=>queuesFor(place).includes(q))) return;
+    if (!queues.length || !queues.every(q=>operator.queues.includes(q))) {
+      el('address-result').textContent='Підчергу не визначено';
+      return;
+    }
     lookupButton.hidden=true;
     if (queues.length===1) { useQueue(queues[0]); return; }
     const result=el('address-result');

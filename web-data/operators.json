@@ -61,11 +61,11 @@
       "regions": ["UA18"],
       "territory": "Житомирська область",
       "url": "https://www.ztoe.com.ua/unhooking-search.php",
-      "schedule": "page",
+      "schedule": "daily",
       "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "zakarpattia",
