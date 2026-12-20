@@ -78,6 +78,7 @@ export const pickerMarkup = `
       </div>
       <div class="address-actions">
         <p id="address-result" role="status"></p>
+        <button type="button" id="retry-address" hidden>Повторити</button>
         <button type="button" id="lookup-house" hidden>Знайти</button>
         <button type="button" id="use-address" hidden>Графік <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
       </div>
@@ -356,7 +357,7 @@ export const pickerScript = String.raw`
     const input = el('street-search');
     input.disabled = true;
     input.placeholder = 'Завантажуємо вулиці…';
-    message(el('address-result'),'');
+    el('address-result').replaceChildren();
     try {
       const suffix=operator.id==='cherkasy'?'':'?operator='+encodeURIComponent(operator.id);
       const response = await fetch('/ukraine/addresses/'+place.id+suffix,{signal:request.signal});
@@ -370,7 +371,8 @@ export const pickerScript = String.raw`
       if (!home.hidden && document.activeElement===addressToggle) input.focus();
     } catch {
       if (streetRequest!==request) return;
-      message(el('address-result'),'Вулиці поки недоступні. Спробуйте ще раз.');
+      el('address-result').textContent='Вулиці поки недоступні';
+      retryAddress.hidden=false;
     } finally {
       if (streetRequest===request) {
         input.placeholder = 'Вулиця';
@@ -378,6 +380,11 @@ export const pickerScript = String.raw`
       }
     }
   }
+
+  retryAddress.addEventListener('click',()=>{
+    if (street && remoteAddress()) requestAddress(matchingHouse()||undefined);
+    else setExpanded(true);
+  });
 
   function selectStreet(item) {
     cancelLookup();
