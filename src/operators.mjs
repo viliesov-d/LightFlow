@@ -2,6 +2,9 @@ import sources from '../web-data/operators.json' with {type:'json'};
 import directory from './address-directory.json' with {type:'json'};
 import { collectCherkasy, isCherkasyArticle } from './cherkasy-collector.mjs';
 
+import { collectKirovohrad, groups, source } from './kirovohrad.mjs';
+import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
+
 export {sources};
 export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+1+'.'+(i%2+1)));
 
@@ -11,6 +14,10 @@ const adapters={
     queues:QUEUES, directory, regions:['UA71'],
     links:['https://www.cherkasyoblenergo.com/media/','https://cherkasyoblenergo.com/media/','https://t.me/pat_cherkasyoblenergo/'],
     collect:opt=>collectCherkasy({...opt,queues:QUEUES})
+  },
+  kirovohrad:{
+    queues:groups, directory:addressIndex, regions:['UA35'],
+    links:[source], collect:collectKirovohrad, addressLookup
   }
 };
 
@@ -22,6 +29,7 @@ export function trustedSource(operator,url) {
   try {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
+    if (operator.id==='kirovohrad') return url===source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     return operator.links.some(prefix=>url.startsWith(prefix));
   } catch { return false; }

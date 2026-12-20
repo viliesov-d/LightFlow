@@ -77,7 +77,7 @@ const previewEmpty = `
   </section>`;
 
 function renderLanding(preview,operators=liveOperators) {
-  const providers=browserOperators(operators,preview);
+  const providers=browserOperators(preview?operators:operators.filter(op=>op.id==='cherkasy'),preview);
   return String.raw`<!doctype html>
 <html lang="uk">
 <head>
@@ -465,7 +465,7 @@ ${preview?previewLoading:''}
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
-          tomorrow && data.reason==='not_published' ? 'Графік на завтра ще не опубліковано' : 'Графік поки недоступний';
+          tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') : 'Графік поки недоступний';
         clearUnknown(info);
         if(data.reason==='suspended') {
           expiresAt=Date.parse(data.expiresAt)||0;

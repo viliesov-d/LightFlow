@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorker } from '../src/worker.mjs';
 import { catalog } from '../web-data/ukraine.mjs';
-import { sources, operators } from '../src/operators.mjs';
+import { sources, operators, QUEUES } from '../src/operators.mjs';
 import { syncOperators } from '../src/operator-sync.mjs';
 
 const time = new Date('2026-12-20T09:30:00Z');
@@ -55,9 +55,9 @@ test('all regions have an explicit source status, only verified adapters are liv
   }
   assert.deepEqual(new Set([...sources.operators.flatMap(r=>r.regions),...sources.uncovered]),new Set(regions));
   assert.ok(sources.operators.filter(r=>r.regions.includes('UA12')).length>=2);
-  assert.equal(sources.operators.filter(r=>r.status==='active').length,1);
-  assert.deepEqual(operators.map(o=>o.id),['cherkasy']);
-  assert.equal(operators[0].directory.asOf,'2026-12-16');
+  assert.equal(sources.operators.filter(r=>r.status==='active').length,2);
+  assert.deepEqual(operators.map(o=>o.id).sort(),['cherkasy','kirovohrad']);
+  assert.equal(operators.find(o=>o.id==='cherkasy').directory.asOf,'2026-12-16');
 });
 
 test('v2 scopes each day, source, next change and list of queues even for identical 1.1 labels',async()=>{
@@ -204,15 +204,15 @@ test('v1 and v2 share every Cherkasy interval and check time without changing th
   const env={SCHEDULES:new Store()};
   const index='<a href="/media/gpv">Графік погодинних відключень (ГПВ) на 20 грудня</a><p>19.12.2026 20:00</p>';
   const body='<h1>Графік погодинних відключень (ГПВ) на 20 грудня</h1><p>Години відсутності електропостачання:</p>'+
-    operators[0].queues.map(q=>'<p>'+q+' 08:00 - 11:00</p>').join('');
+    QUEUES.map(q=>'<p>'+q+' 08:00 - 11:00</p>').join('');
   const fetcher=async url=>new Response(url.endsWith('/media')?index:url.endsWith('/gpv')?body:'');
-  await syncOperators(env,{fetcher,at:time});
+  await syncOperators(env,{operators:operators.filter(o=>o.id==='cherkasy'),fetcher,at:time});
   env.SCHEDULES.writes=[];
-  await syncOperators(env,{fetcher,at:later(16)});
+  await syncOperators(env,{operators:operators.filter(o=>o.id==='cherkasy'),fetcher,at:later(16)});
   assert.equal(env.SCHEDULES.writes.length,1);
   const worker=createWorker({now:()=>later(22)});
   const read=async path=>(await worker.fetch(new Request('https://local.test'+path),env)).json();
-  for (const q of operators[0].queues) {
+  for (const q of QUEUES) {
     const v1=await read('/api/v1/schedule?queue='+q), v2=await read(url('cherkasy',q));
     assert.ok(!('operator' in v1 || 'expiresAt' in v1));
     assert.equal(v1.checkedAt,later(16).toISOString());
@@ -238,7 +238,7 @@ test('a portal link cannot move collection to another port or outside the provid
     seen.push(url);
     return new Response('<a href="https://www.cherkasyoblenergo.com:8443/media/gpv">Графік погодинних відключень (ГПВ) на 20 грудня</a><p>19.12.2026 20:00</p>');
   };
-  await syncOperators({SCHEDULES:new Store()},{at:time,fetcher});
+  await syncOperators({SCHEDULES:new Store()},{at:time,fetcher,operators:operators.filter(o=>o.id==='cherkasy')});
   assert.deepEqual(redirects,['manual','manual']);
   assert.ok(seen.every(url=>['https://www.cherkasyoblenergo.com/media','https://t.me/s/pat_cherkasyoblenergo'].includes(url)));
 });

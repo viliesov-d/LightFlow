@@ -25,7 +25,7 @@ export function directoryResponse(path,operatorId='cherkasy',active=operators) {
 export function browserOperators(active,preview) {
   return active.map(({id,name,regions,queues,links,source,directory,placeIds})=>{
     const entry={id,name,regions,queues,links,source,placeIds};
-    if (!preview || !directory) return {...entry,directory};
+    if (!preview || !directory || directory.remote) return {...entry,directory};
     const places=Object.fromEntries(Object.entries(directory.places).map(([code,{streets,...place}])=>
       [code,{...place,hasStreets:Object.keys(streets??{}).length>0}]));
     return {...entry,directory:{...directory,places}};

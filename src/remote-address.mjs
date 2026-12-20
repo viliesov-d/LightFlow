@@ -1,0 +1,72 @@
+// The picker sends only IDs from the operator's menus. Names and typed text
+// stay in this page. Ignore a slow response once its selection changes.
+export const remoteAddressScript=String.raw`
+  const lookupButton=el('lookup-house');
+  let addressRequest=null;
+  let remoteHouses=[];
+  function cancelLookup() {
+    addressRequest?.abort();
+    addressRequest=null;
+    lookupButton.disabled=false;
+  }
+  const remoteAddress=()=>directory?.remote && !!placeData(place);
+  function matchingHouse() {
+    const number=normalizeHouse(house.value);
+    const matches=remoteHouses.filter(([,name])=>normalizeHouse(name)===number);
+    return matches.length===1 ? matches[0][0] : null;
+  }
+  function updateRemoteAddress() {
+    const result=el('address-result');
+    const number=house.value.trim();
+    lookupButton.hidden=!street || !matchingHouse();
+    result.textContent=number && lookupButton.hidden
+      ? 'Виберіть будинок із переліку' : 'Адресу перевіряє '+operator.name;
+  }
+  async function requestAddress(houseId) {
+    cancelLookup();
+    const request=addressRequest=new AbortController();
+    const result=el('address-result');
+    lookupButton.disabled=true;
+    result.textContent=houseId?'Шукаємо підчергу…':'Завантажуємо будинки…';
+    try {
+      const response=await fetch('/ukraine/addresses/'+operator.id,{
+        method:'POST',headers:{'Content-Type':'application/json'},signal:request.signal,
+        body:JSON.stringify({id:place.id,streetId:street.entries,houseId})
+      });
+      const data=await response.json();
+      if (request!==addressRequest) return;
+      if (!response.ok) {
+        result.textContent=response.status===404 ? (houseId?'Підчергу не визначено':'Немає переліку будинків')
+          : 'Не вдалося отримати дані. Спробуйте ще раз.';
+        return;
+      }
+      if (!houseId) {
+        remoteHouses=data.houses;
+        el('house-options').replaceChildren(...remoteHouses.map(([,name])=>new Option(name,name)));
+        house.disabled=false;
+        updateRemoteAddress();
+        if (!home.hidden && document.activeElement===el('street-search')) house.focus();
+        return;
+      }
+      const queues=data.queues;
+      if (!queues.length || !queues.every(q=>queuesFor(place).includes(q))) throw Error();
+      lookupButton.hidden=true;
+      if (queues.length===1) { useQueue(queues[0]); return; }
+      result.replaceChildren('Можливі підчерги ');
+      for (const queue of queues) {
+        const option=makeNode('button','address-choice',queue);
+        option.type='button';
+        option.addEventListener('click',()=>useQueue(queue));
+        result.append(option);
+      }
+    } catch {
+      if (request===addressRequest) result.textContent='Не вдалося отримати дані. Спробуйте ще раз.';
+    } finally {
+      if (request===addressRequest) cancelLookup();
+    }
+  }
+  lookupButton.addEventListener('click',()=>{
+    const id=matchingHouse();
+    if (remoteAddress() && id) requestAddress(id);
+  });
+`;
