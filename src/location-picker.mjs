@@ -178,21 +178,19 @@ export const pickerScript = String.raw`
       list.scrollTop = 0;
       input.setAttribute('aria-expanded','true');
     }
-    // Large country-wide results grow as the user scrolls or navigates with arrows.
+    // Large settlement and street lists grow as the user scrolls or navigates with arrows.
     function appendOptions(target=0) {
       const startIndex = list.children.length;
       if (startIndex>=items.length) return;
-      const limit = countrySearch ? Math.min(items.length,Math.max(startIndex+180,target+1)) : items.length;
+      const limit = Math.min(items.length,Math.max(startIndex+180,target+1));
       const fragment = document.createDocumentFragment();
       for(let index=startIndex; index<limit; index++) {
         const item = items[index];
         const option = document.createElement('li');
         option.id = id+'-choice-'+index;
         option.setAttribute('role','option');
-        if (countrySearch) {
-          option.setAttribute('aria-setsize',String(items.length));
-          option.setAttribute('aria-posinset',String(index+1));
-        }
+        option.setAttribute('aria-setsize',String(items.length));
+        option.setAttribute('aria-posinset',String(index+1));
         option.setAttribute('aria-selected','false');
         const start = item.name.toLocaleLowerCase('uk').indexOf(query);
         if (query && start>=0) {
@@ -205,7 +203,7 @@ export const pickerScript = String.raw`
       }
       list.append(fragment);
     }
-    if (countrySearch) list.addEventListener('scroll',()=>{
+    list.addEventListener('scroll',()=>{
       if (!list.hidden && list.scrollHeight-list.scrollTop < list.clientHeight*2) appendOptions();
     });
     input.addEventListener('input',()=>{
@@ -371,8 +369,7 @@ export const pickerScript = String.raw`
       if (!home.hidden && document.activeElement===addressToggle) input.focus();
     } catch {
       if (streetRequest!==request) return;
-      el('address-result').textContent='Вулиці поки недоступні';
-      retryAddress.hidden=false;
+      addressError('Вулиці поки недоступні');
     } finally {
       if (streetRequest===request) {
         input.placeholder = 'Вулиця';

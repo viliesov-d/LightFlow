@@ -29,7 +29,8 @@ test('both web entry points offer nationwide search without preloading addresses
   assert.ok(html.includes(catalogURL));
   assert.ok(!html.includes('"streets":'));
   assert.ok(!html.includes('бул. Шевченка'));
-  assert.ok(!html.includes('UA80000000000093317'));
+  assert.ok(!html.includes('вул. Хрещатик'));
+  assert.ok(!html.includes('UA48040230080020671'));
   assert.equal((await get('/ukraine/')).status,200);
   assert.equal((await get('/ukraine/not-found')).status,404);
   assert.match((await get(catalogURL)).headers.get('cache-control'),/max-age/);

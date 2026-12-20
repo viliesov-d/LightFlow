@@ -5,18 +5,19 @@ import { collectCherkasy, isCherkasyArticle } from './cherkasy-collector.mjs';
 import { collectKirovohrad, groups, source } from './kirovohrad.mjs';
 import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 
-import { collectCek, collectDtek, cekSource, dtekSource, dtekGroups } from './dnipro.mjs';
-import { dtekDirectory, cekDirectory, lookupDtek, lookupCek } from './dnipro-address.mjs';
+import { collectCek, cekSource } from './dnipro.mjs';
+import { dtekNetworks, collectDtek } from './dtek.mjs';
+import { dtekAddress, cekDirectory, lookupCek } from './dtek-cek-address.mjs';
 
 export {sources};
 export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+1+'.'+(i%2+1)));
 
 // A registry entry is evidence for review, never permission to fetch a URL.
 const adapters={
-  'dtek-dnipro':{
-    queues:dtekGroups, directory:dtekDirectory, regions:['UA12'],
-    links:[dtekSource], collect:collectDtek, addressLookup:lookupDtek
-  },
+  ...Object.fromEntries(dtekNetworks.map(network=>[network.id,{
+    queues:network.queues, regions:[network.region], links:[network.source],
+    collect:options=>collectDtek(network,options), ...dtekAddress(network)
+  }])),
   cek:{
     queues:QUEUES, directory:cekDirectory, regions:['UA12'],
     links:[cekSource], collect:collectCek, addressLookup:lookupCek
@@ -40,7 +41,7 @@ export function trustedSource(operator,url) {
   try {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
-    if (['kirovohrad','dtek-dnipro','cek'].includes(operator.id)) return url===operator.source;
+    if (operator.id.startsWith('dtek-') || ['kirovohrad','cek'].includes(operator.id)) return url===operator.source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     return operator.links.some(prefix=>url.startsWith(prefix));
   } catch { return false; }
