@@ -261,22 +261,36 @@ export const pickerScript = String.raw`
   const queueSelect = el('queue-select');
   const house = el('house');
   const addressToggle = el('address-toggle');
-  const validQueues = Array.from({length:12},(_,i)=>String(Math.floor(i/2)+1)+'.'+String(i%2+1));
   const places = national?.places || settlements.map(s=>({
     id:s.id, name:s.name, city:s.type==='місто',
     caption:s.type+' · '+s.community+' громада · '+s.district+' район'
   }));
   const calendar = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'});
   const kyivDate = () => calendar.format(new Date());
-  const currentDate = kyivDate();
-  const inSeason = currentDate>=directory.start && currentDate<directory.end;
-  const placeData = place => inSeason && place ? directory.places[place.id] : null;
-  let manual = false;
-  const hasCoverage = () => !national || !place || place.region==='UA71';
-  const queuesFor = place => !hasCoverage() ? [] : manual ? validQueues : placeData(place)?.queues || validQueues;
-  const suggestionsFor = place => (inSeason && place && directory.suggestions[place.id]) || [];
   let place = null;
   let selectedQueue = '';
+  let operator = null;
+  let directory;
+  let manual = false;
+  let mappingDay = kyivDate();
+  const hasCoverage = () => !!operator;
+  const inSeason = () => directory && mappingDay>=directory.start && mappingDay<directory.end;
+  const placeData = item => inSeason() && item ? directory.places[item.id] : null;
+  const queuesFor = item => !operator ? [] : manual ? operator.queues : placeData(item)?.queues || operator.queues;
+  const suggestionsFor = item => (inSeason() && item && directory.suggestions?.[item.id]) || [];
+  const mappingVersion = () => (operator?.id||'')+'/'+(inSeason()?directory.asOf:'manual');
+
+  function resolveOperator(item) {
+    if (!item) return null;
+    const matches=providers.filter(op=>op.placeIds
+      ? op.placeIds.includes(item.id) : op.regions.includes(item.id.slice(0,4)));
+    return matches.length===1 ? matches[0] : null;
+  }
+  function setOperator(next) {
+    operator=next;
+    directory=operator?.directory;
+    mappingDay=kyivDate();
+  }
   let street = null;
   let addressQueue = '';
   let addressRequested = location.hash==='#settlement-search';
@@ -313,11 +327,12 @@ export const pickerScript = String.raw`
     input.placeholder = 'Завантажуємо вулиці…';
     message(el('address-result'),'');
     try {
-      const response = await fetch('/ukraine/addresses/'+place.id,{signal:request.signal});
+      const suffix=operator.id==='cherkasy'?'':'?operator='+encodeURIComponent(operator.id);
+      const response = await fetch('/ukraine/addresses/'+place.id+suffix,{signal:request.signal});
       if (!response.ok) throw Error('No addresses');
       const result = await response.json();
       if (streetRequest!==request) return;
-      if (result.id!==place.id || result.asOf!==directory.asOf || !result.streets) throw Error('Address mismatch');
+      if (result.operator!==operator.id || result.id!==place.id || result.asOf!==directory.asOf || !result.streets) throw Error('Address mismatch');
       data.streets = result.streets;
       input.disabled = false;
       if (!home.hidden && document.activeElement===addressToggle) input.focus();
@@ -425,9 +440,9 @@ export const pickerScript = String.raw`
     setExpanded(hasStreets && addressRequested);
     if (place) addressRequested = false;
     let info = '';
-    if (place) {
+    if (place && operator) {
       const suggestions = suggestionsFor(place);
-      if (!inSeason) info = 'Термін дії переліку минув';
+      if (directory && !inSeason()) info = 'Термін дії переліку минув';
       else if (manual) info = 'Ручний вибір';
       else if (data?.note) info = data.note;
       else if (suggestions.length) info = 'За попередніми графіками — '+suggestions.join(', ')+'. Лише підказка.';
@@ -441,7 +456,7 @@ export const pickerScript = String.raw`
     const rows = el('queue-rows');
     rows.replaceChildren();
     const date = scheduleDate();
-    if (data?.date!==date || !data.queues) {
+    if (!sameResponse(data,date) || !data.queues) {
       message(el('overview-info'),'Графіки поки недоступні');
       return;
     }
@@ -453,7 +468,7 @@ export const pickerScript = String.raw`
       row.type = 'button';
       const times = makeNode('span','');
       const outages = data.queues[q];
-      if (!Array.isArray(outages)) times.textContent = 'Графік не підтверджено';
+      if (!Array.isArray(outages)) times.textContent = data.reasons?.[q]==='suspended'?'Дію графіка призупинено':'Графік не підтверджено';
       else if (!outages.length) times.textContent = 'Без відключень';
       else for (const span of outages) times.append(makeNode('span','',span.start+'–'+span.end));
       row.append(makeNode('strong','',q),times);
@@ -475,7 +490,10 @@ export const pickerScript = String.raw`
   }
 
   function choosePlace(item, useManual=false) {
+    pending?.abort();
+    pending=null;
     place = item;
+    setOperator(resolveOperator(place));
     manual = useManual;
     renderPlace();
     changeQueue(manual ? '' : autoQueue(place));
@@ -487,13 +505,14 @@ export const pickerScript = String.raw`
     el('compare-again').hidden = !place || !selectedQueue || queuesFor(place).length===1;
     el('queue-overview').hidden = !!selectedQueue;
     el('queue-rows').replaceChildren();
-    el('overview-title').textContent = placeData(place) && !manual ? 'Відключення' : 'Підчерги області';
+    el('overview-title').textContent = placeData(place) && !manual ? 'Відключення' : 'Підчерги оператора';
     message(el('overview-info'),'Оновлюємо…');
     el('dial-queue').textContent = selectedQueue;
   }
 
   const settlementKey = national ? 'lightflow.ukraine.settlement' : 'lightflow.settlement';
   const queueKey = national ? 'lightflow.ukraine.queue' : 'lightflow.queue';
+  const storagePrefix = national ? 'lightflow.ukraine.' : 'lightflow.';
   function changeQueue(queue) {
     if (queue && !queuesFor(place).includes(queue)) return;
     selectedQueue = queue;
@@ -501,12 +520,16 @@ export const pickerScript = String.raw`
       try {
         localStorage.setItem(settlementKey,place.id);
         localStorage.setItem(queueKey,selectedQueue);
+        localStorage.setItem(storagePrefix+'operator',operator?.id||'');
+        localStorage.setItem(storagePrefix+'mapping',mappingVersion());
       } catch {}
     }
     const url = new URL(location.href);
     if (url.hash==='#settlement-search') url.hash='';
     if (selectedQueue) url.searchParams.set('queue',selectedQueue);
     else url.searchParams.delete('queue');
+    if (selectedQueue && operator.id!=='cherkasy') url.searchParams.set('operator',operator.id);
+    else url.searchParams.delete('operator');
     try { history.replaceState(null,'',url); } catch {}
     updateQueueLabel();
     displayAddress();
@@ -581,20 +604,30 @@ export const pickerScript = String.raw`
     }
   });
 
-  const requestedQueue = new URLSearchParams(location.search).get('queue');
-  let savedQueue;
+  const params = new URLSearchParams(location.search);
+  const requestedQueue=params.get('queue');
+  // Legacy links and profiles without an operator belong only to Cherkasy.
+  const linked=providers.find(op=>op.id===(params.get('operator')??'cherkasy'));
+  let savedQueue,savedOperator,savedMapping;
   try {
     const id = localStorage.getItem(settlementKey);
     place = places.find(item=>item.id===id) || null;
     savedQueue = localStorage.getItem(queueKey);
+    savedOperator = localStorage.getItem(storagePrefix+'operator')??'cherkasy';
+    savedMapping = localStorage.getItem(storagePrefix+'mapping');
   } catch {}
-
-  // A shared schedule can be viewed without a profile. A stored queue alone is not a location.
-  if (validQueues.includes(requestedQueue)) {
-    if (requestedQueue!==savedQueue || !hasCoverage()) place = null;
-    selectedQueue = requestedQueue;
+  setOperator(resolveOperator(place));
+  const matchesProfile=operator && savedOperator===operator.id &&
+    (!savedMapping || savedMapping===mappingVersion()) && operator.queues.includes(savedQueue);
+  if (linked?.queues.includes(requestedQueue) && params.getAll('operator').length<=1 && params.getAll('queue').length===1) {
+    if (!matchesProfile || linked!==operator || requestedQueue!==savedQueue) place=null;
+    setOperator(linked);
+    selectedQueue=requestedQueue;
+  } else if (params.has('operator') || params.getAll('queue').length>1) {
+    place=null;
+    setOperator(null);
   } else if (place) {
-    selectedQueue = hasCoverage() && validQueues.includes(savedQueue) ? savedQueue : autoQueue(place);
+    selectedQueue=matchesProfile ? savedQueue : autoQueue(place);
   }
   if (place || selectedQueue) {
     manual = !!(placeData(place) && selectedQueue && !placeData(place).queues.includes(selectedQueue));

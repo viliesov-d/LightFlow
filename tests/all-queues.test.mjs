@@ -9,7 +9,10 @@ const article = rows => '<h1>Графік погодинних відключе�
 class KV {
   map = new Map();
   writes = [];
-  async get(key){return this.map.has(key)?JSON.parse(this.map.get(key)):null;}
+  async get(key){
+    const read=k=>this.map.has(k)?JSON.parse(this.map.get(k)):null;
+    return Array.isArray(key)?new Map(key.map(k=>[k,read(k)])):read(key);
+  }
   async put(key,value){this.map.set(key,value);this.writes.push(key);}
 }
 const fixture = rows => {

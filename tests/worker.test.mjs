@@ -5,6 +5,7 @@ import {createWorker, kyivClock, tomorrowOf, viewSchedule, syncSchedules} from '
 class FakeKV {
   constructor() { this.values = new Map(); this.writes = []; }
   async get(key, type) {
+    if (Array.isArray(key)) return new Map(key.map(k=>[k,JSON.parse(this.values.get(k)??'null')]));
     const value = this.values.get(key);
     return value === undefined ? null : type === 'json' ? JSON.parse(value) : value;
   }
@@ -117,7 +118,7 @@ test('homepage provides a readable online view while retaining JSON API routes',
   const html=await response.text();
   assert.match(html, /LightFlow/);
   assert.match(html, /Графік поки недоступний/);
-  assert.match(html, /api\/v1\/schedule/);
+  assert.match(html, /api\/v2\/schedule/);
   const unknown=await worker.fetch(new Request('https://lightflow.example/does-not-exist'),{});
   assert.equal(unknown.status,404);
 });

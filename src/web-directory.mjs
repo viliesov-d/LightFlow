@@ -1,5 +1,5 @@
 import { catalog, edition } from '../web-data/ukraine.mjs';
-import directory from './address-directory.json' with {type:'json'};
+import { operators } from './operators.mjs';
 
 export const catalogURL = '/ukraine/places-'+edition+'.json';
 
@@ -12,17 +12,22 @@ function response(body, cache='no-store', status=200) {
   }});
 }
 
-export function directoryResponse(path) {
+export function directoryResponse(path,operatorId='cherkasy',active=operators) {
   if (path===catalogURL) return response(catalog,'public, max-age=86400');
-  const id = /^\/ukraine\/addresses\/(UA71\d{15})$/.exec(path)?.[1];
-  const streets = id && directory.places[id]?.streets;
+  const id = /^\/ukraine\/addresses\/(UA\d{17})$/.exec(path)?.[1];
+  const directory=active.find(op=>op.id===operatorId)?.directory;
+  const streets = id && directory?.places[id]?.streets;
   if (!streets || !Object.keys(streets).length) return response('{"error":"not_found"}','no-store',404);
-  return response(JSON.stringify({id,asOf:directory.asOf,streets}));
+  return response(JSON.stringify({id,operator:operatorId,asOf:directory.asOf,streets}));
 }
 
 // Send only queue coverage in the preview. Load one street list when requested.
-export const coverage = {
-  ...directory,
-  places:Object.fromEntries(Object.entries(directory.places).map(([id,{streets,...place}])=>
-    [id,{...place,hasStreets:Object.keys(streets).length>0}]))
-};
+export function browserOperators(active,preview) {
+  return active.map(({id,name,regions,queues,links,source,directory,placeIds})=>{
+    const entry={id,name,regions,queues,links,source,placeIds};
+    if (!preview || !directory) return {...entry,directory};
+    const places=Object.fromEntries(Object.entries(directory.places).map(([code,{streets,...place}])=>
+      [code,{...place,hasStreets:Object.keys(streets??{}).length>0}]));
+    return {...entry,directory:{...directory,places}};
+  });
+}

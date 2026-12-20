@@ -5,6 +5,8 @@ import { landingResponse } from '../src/landing.mjs';
 import { settlements } from '../src/settlements.mjs';
 import { catalogURL, directoryResponse } from '../src/web-directory.mjs';
 
+import { operators } from '../src/operators.mjs';
+
 const html = await landingResponse().text();
 const script = new Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
 const previewHtml = await landingResponse({preview:true}).text();
@@ -12,12 +14,15 @@ const previewScript = new Script(previewHtml.match(/<script>([\s\S]*?)<\/script>
 const idOf = name => settlements.find(p => p.name===name).id;
 
 // Run the shipped bootstrap and its timers with no network and a fixed directory season.
-function open({place, queue, search='', blocked=false, preview=false}={}) {
+function open({place, queue, operator, mapping, compiled, search='', blocked=false, preview=false}={}) {
   const stored = new Map([['lightflow.settlement',place],['lightflow.queue',queue]]);
   if (preview) {
     stored.set('lightflow.ukraine.settlement',place);
     stored.set('lightflow.ukraine.queue',queue);
   }
+  const prefix=preview?'lightflow.ukraine.':'lightflow.';
+  if (operator) stored.set(prefix+'operator',operator);
+  if (mapping) stored.set(prefix+'mapping',mapping);
   const calls = [];
   const timers = [];
   const nodes = new Map();
@@ -32,7 +37,7 @@ function open({place, queue, search='', blocked=false, preview=false}={}) {
     getElementById:element,
     addEventListener(name,handle) { if (name==='visibilitychange') timers.push(handle); }
   };
-  const ready = (preview ? previewScript : script).runInNewContext({
+  const ready = (compiled ?? (preview ? previewScript : script)).runInNewContext({
     document, location:new URL('https://lightflow.test/'+search), history:{},
     window:{addEventListener(){}}, Option:function(text,value){ this.value=value; },
     localStorage:{
@@ -66,14 +71,14 @@ test('a saved settlement restores its local queues and does not silently pick th
   assert.equal(site.element('location-screen').hidden,true);
   assert.equal(site.element('place-name').textContent,'Леськи');
   assert.deepEqual(site.element('queue-select').children.map(o=>o.value),['','2.1','5.1']);
-  assert.deepEqual(site.calls,['/api/v1/schedule?queue=all']);
-  assert.deepEqual(open({place,queue:'5.1'}).calls,['/api/v1/schedule?queue=5.1']);
+  assert.deepEqual(site.calls,['/api/v2/schedule?operator=cherkasy&queue=all&date=2026-12-19']);
+  assert.deepEqual(open({place,queue:'5.1'}).calls,['/api/v2/schedule?operator=cherkasy&queue=5.1&date=2026-12-19']);
 });
 
 test('automatic selection requires one confirmed local queue without a coverage warning',()=>{
-  assert.deepEqual(open({place:idOf('Мала Маньківка')}).calls,['/api/v1/schedule?queue=5.2']);
+  assert.deepEqual(open({place:idOf('Мала Маньківка')}).calls,['/api/v2/schedule?operator=cherkasy&queue=5.2&date=2026-12-19']);
   for(const name of ['Полствин','Оршанець','Черкаси']){
-    assert.deepEqual(open({place:idOf(name)}).calls,['/api/v1/schedule?queue=all']);
+    assert.deepEqual(open({place:idOf(name)}).calls,['/api/v2/schedule?operator=cherkasy&queue=all&date=2026-12-19']);
   }
 });
 
@@ -81,7 +86,7 @@ test('a saved manual override survives alongside the selected settlement',()=>{
   const site=open({place:idOf('Леськи'),queue:'6.2'});
   assert.equal(site.element('place-name').textContent,'Леськи');
   assert.equal(site.element('all-queues').textContent,'Місцеві підчерги');
-  assert.deepEqual(site.calls,['/api/v1/schedule?queue=6.2']);
+  assert.deepEqual(site.calls,['/api/v2/schedule?operator=cherkasy&queue=6.2&date=2026-12-19']);
 });
 
 test('an explicit schedule link works with or without storage and leaves the saved place intact',()=>{
@@ -89,7 +94,7 @@ test('an explicit schedule link works with or without storage and leaves the sav
     const place=idOf('Леськи');
     const site=open({place,queue:'2.1',blocked,search:'?queue=4.1'});
     assert.equal(site.element('home').hidden,false);
-    assert.deepEqual(site.calls,['/api/v1/schedule?queue=4.1']);
+    assert.deepEqual(site.calls,['/api/v2/schedule?operator=cherkasy&queue=4.1&date=2026-12-19']);
     assert.equal(site.stored.get('lightflow.settlement'),place);
     assert.equal(site.stored.get('lightflow.queue'),'2.1');
   }
@@ -110,5 +115,40 @@ test('the preview still serves a restored local schedule without downloading add
   await site.ready;
   assert.equal(site.element('place-name').textContent,'Леськи');
   assert.equal(site.element('schedule').hidden,false);
-  assert.deepEqual(site.calls,[catalogURL,'/api/v1/schedule?queue=5.1']);
+  assert.deepEqual(site.calls,[catalogURL,'/api/v2/schedule?operator=cherkasy&queue=5.1&date=2026-12-19']);
+});
+test('a changed mapping or operator cannot leak a previous manual selection',()=>{
+  for (const options of [{operator:'someone-else'},{operator:'cherkasy',mapping:'obsolete'}]){
+    const site=open({place:idOf('Леськи'),queue:'6.2',...options});
+    assert.deepEqual(site.calls,['/api/v2/schedule?operator=cherkasy&queue=all&date=2026-12-19']);
+    assert.deepEqual(site.element('queue-select').children.map(o=>o.value),['','2.1','5.1']);
+  }
+});
+
+test('the same 1.1 in another region has its own groups and old links keep the saved profile',async()=>{
+  const extra={id:'capital',name:'Тестовий оператор',regions:['UA80'],queues:['1.1','B'],
+    source:'https://capital.example/',links:['https://capital.example/']};
+  const doc=await landingResponse({preview:true,operators:[...operators,extra]}).text();
+  const compiled=new Script(doc.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const opts={preview:true,compiled,place:'UA80000000000093317',queue:'1.1',operator:'capital'};
+  for (const [search,expected] of [['','capital'],['?queue=1.1','cherkasy'],['?operator=capital&queue=1.1','capital']]){
+    const site=open({...opts,search});
+    await site.ready;
+    assert.deepEqual(site.calls,[catalogURL,'/api/v2/schedule?operator='+expected+'&queue=1.1&date=2026-12-19']);
+    assert.equal(site.stored.get('lightflow.ukraine.operator'),'capital');
+    if (expected==='capital') {
+      assert.deepEqual(site.element('queue-select').children.map(o=>o.value),['','1.1','B']);
+      assert.equal(site.element('source-name').textContent,extra.name);
+    }
+  }
+  const unmapped=open({...opts,operator:undefined});
+  await unmapped.ready;
+  assert.deepEqual(unmapped.calls,[catalogURL,'/api/v2/schedule?operator=capital&queue=all&date=2026-12-19']);
+});
+test('a link to an inactive operator never opens the previously selected Cherkasy schedule',async()=>{
+  const site=open({preview:true,place:idOf('Леськи'),queue:'5.1',search:'?operator=unknown&queue=1.1'});
+  await site.ready;
+  assert.equal(site.element('location-screen').hidden,false);
+  assert.deepEqual(site.calls,[catalogURL]);
+  assert.equal(site.stored.get('lightflow.ukraine.queue'),'5.1');
 });
