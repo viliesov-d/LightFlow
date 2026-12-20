@@ -1,6 +1,6 @@
-export async function readText(response,limit=2*1024*1024) {
+export async function readText(response,limit=2*1024*1024,encoding='utf-8') {
   if (!response.ok || !response.body) throw Error('HTTP '+response.status);
-  const reader=response.body.getReader(), decoder=new TextDecoder();
+  const reader=response.body.getReader(), decoder=new TextDecoder(encoding);
   let text='',size=0;
   for (;;) {
     const {done,value}=await reader.read();

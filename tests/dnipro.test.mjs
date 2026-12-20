@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectDtek, decodeDtek, menuKey, parseCek, collectCek, dtekGroups, dtekSource, cekSource } from '../src/dnipro.mjs';
+import { parseCek, collectCek, dtekGroups, dtekSource, cekSource } from '../src/dnipro.mjs';
+import { decodeDtek } from '../src/dtek.mjs';
 import { cekStreets } from '../src/dnipro-address.mjs';
 import { createWorker } from '../src/worker.mjs';
 import { operators, QUEUES, trustedSource } from '../src/operators.mjs';
@@ -11,6 +12,8 @@ const at=new Date('2026-12-20T11:00:00Z');
 const city='UA12020010010037010',street='вул. Приклад';
 const url='https://lightflow.test/ukraine/addresses/';
 const op=id=>operators.find(o=>o.id===id);
+const collectDtek=op('dtek-dnipro').collect;
+const menuKey='address-menu:dtek-dnipro:v1';
 const hours=Object.fromEntries(Array.from({length:24},(_,i)=>[i+1,'yes']));
 const parseDtek=data=>collectDtek({dates,fetcher:()=>new Response(
   '<script>DisconSchedule.preset = {"data":{}}\nDisconSchedule.fact = '+JSON.stringify({data})+'</script>')});
