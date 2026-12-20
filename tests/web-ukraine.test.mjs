@@ -13,9 +13,14 @@ const data = await (await get(catalogURL)).json();
 const index = runInNewContext(nationalSearch+'\nprepareCatalog')(data);
 const names = (query,region) => Array.from(index.find(query,region),p=>p.name);
 
-test('the Ukraine pilot is opt-in and keeps addresses out of the initial page', async()=>{
-  const root = await (await get('/')).text();
-  assert.doesNotMatch(root,/id="region-select"|places-2026-07-07.json|id="no-coverage"/);
+test('both web entry points offer nationwide search without preloading addresses', async()=>{
+  const main=await get('/');
+  assert.equal(main.headers.has('x-robots-tag'),false);
+  const root=await main.text();
+  assert.match(root,/id="region-select"/);
+  assert.match(root,/id="no-coverage"/);
+  assert.ok(root.includes(catalogURL));
+  assert.doesNotMatch(root,/"streets":|noindex/);
   const res = await get('/ukraine');
   assert.match(res.headers.get('x-robots-tag'),/noindex/);
   const html = await res.text();

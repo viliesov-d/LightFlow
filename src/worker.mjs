@@ -116,13 +116,14 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         }});
       }
       const url = new URL(request.url);
-      if (request.method==='POST' && url.pathname==='/ukraine/addresses/kirovohrad') {
-        const op=operators.find(o=>o.id==='kirovohrad');
+      const addressPost=/^\/ukraine\/addresses\/(kirovohrad|dtek-dnipro)$/.exec(url.pathname);
+      if (request.method==='POST' && addressPost) {
+        const op=operators.find(o=>o.id===addressPost[1]);
         return op?.addressLookup ? op.addressLookup(request,null,kyivClock(now()).date,fetcher) : jsonResponse({error:'not_found'},404);
       }
       if (request.method !== 'GET') return jsonResponse({error: 'method_not_allowed'}, 405);
 
-      if (url.pathname === '/') return landingResponse();
+      if (url.pathname === '/') return landingResponse({operators});
       if (url.pathname==='/ukraine' || url.pathname==='/ukraine/') return landingResponse({preview:true,operators});
       if (url.pathname.startsWith('/ukraine/')) {
         const id=url.searchParams.get('operator')??'cherkasy';

@@ -1,5 +1,4 @@
-// The picker sends only IDs from the operator's menus. Names and typed text
-// stay in this page. Ignore a slow response once its selection changes.
+// Only send confirmed menu selections. Ignore late responses after a change.
 export const remoteAddressScript=String.raw`
   const lookupButton=el('lookup-house');
   let addressRequest=null;
@@ -48,25 +47,31 @@ export const remoteAddressScript=String.raw`
         if (!home.hidden && document.activeElement===el('street-search')) house.focus();
         return;
       }
-      const queues=data.queues;
-      if (!queues.length || !queues.every(q=>queuesFor(place).includes(q))) throw Error();
-      lookupButton.hidden=true;
-      if (queues.length===1) { useQueue(queues[0]); return; }
-      result.replaceChildren('Можливі підчерги ');
-      for (const queue of queues) {
-        const option=makeNode('button','address-choice',queue);
-        option.type='button';
-        option.addEventListener('click',()=>useQueue(queue));
-        result.append(option);
-      }
+      offerQueues(data.queues);
     } catch {
       if (request===addressRequest) result.textContent='Не вдалося отримати дані. Спробуйте ще раз.';
     } finally {
       if (request===addressRequest) cancelLookup();
     }
   }
+  function offerQueues(queues) {
+    if (!queues.length || !queues.every(q=>queuesFor(place).includes(q))) return;
+    lookupButton.hidden=true;
+    if (queues.length===1) { useQueue(queues[0]); return; }
+    const result=el('address-result');
+    result.replaceChildren('Можливі підчерги ');
+    for (const queue of queues) {
+      const option=makeNode('button','address-choice',queue);
+      option.type='button';
+      option.addEventListener('click',()=>useQueue(queue));
+      result.append(option);
+    }
+  }
   lookupButton.addEventListener('click',()=>{
     const id=matchingHouse();
-    if (remoteAddress() && id) requestAddress(id);
+    if (!remoteAddress() || !id) return;
+    const queues=remoteHouses.find(([key])=>key===id)?.[2];
+    if (queues) offerQueues(queues);
+    else requestAddress(id);
   });
 `;

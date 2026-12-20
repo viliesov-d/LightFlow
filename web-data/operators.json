@@ -37,11 +37,11 @@
       "regions": ["UA12"],
       "territory": "Дніпропетровська область",
       "url": "https://www.dtek-dnem.com.ua/ua/shutdowns",
-      "schedule": "form",
-      "addresses": "form",
+      "schedule": "daily",
+      "addresses": "partial",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "dtek-donetsk",
@@ -331,7 +331,8 @@
       "addresses": "partial",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "addressUrl": "https://cek.dp.ua/index.php/cpojivaham/pobutovi-spozhyvachi/viznachennya-chergy.html",
+      "status": "active"
     },
     {
       "id": "naftogaz-teplo",

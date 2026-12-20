@@ -1,22 +1,8 @@
+import { readText } from './source-text.mjs';
 import { kyivClock } from './kyiv-clock.mjs';
 
 export const source='https://kiroe.com.ua/electricity-blackout';
 export const groups=['1.1','1.2','2.1','2.2','3.1','3.2','4.1','4.2','5.1','5.2','6.1','6.2'];
-
-export async function readText(response,limit=2*1024*1024) {
-  if (!response.ok || !response.body) throw Error('HTTP '+response.status);
-  const reader=response.body.getReader(), decoder=new TextDecoder();
-  let text='',size=0;
-  for (;;) {
-    const {done,value}=await reader.read();
-    if (done) return text+decoder.decode();
-    if ((size+=value.length)>limit) {
-      await reader.cancel();
-      throw Error('Unexpected response size');
-    }
-    text+=decoder.decode(value,{stream:true});
-  }
-}
 
 // Same read-only actions as the public consumer form. Its session never leaves this request.
 export async function openForm(fetcher=fetch) {
