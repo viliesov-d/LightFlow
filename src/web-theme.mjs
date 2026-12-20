@@ -77,7 +77,7 @@ input::-webkit-search-cancel-button { display:none }
 .house-field input:disabled { opacity:.42 }
 .address-actions { justify-content:space-between; margin:4px 0 0 }
 #address-result { flex:1 1 160px; padding:6px 0 }
-#address-result strong,#use-address,#lookup-house,#retry-address,.address-choice { color:var(--light) }
+#address-result a,#address-result strong,#use-address,#lookup-house,#retry-address,.address-choice { color:var(--light) }
 #lookup-house,.address-choice { min-height:44px; font-weight:600 }
 .address-choice { display:inline-flex; padding:0 10px }
 #use-address .icon { width:16px }

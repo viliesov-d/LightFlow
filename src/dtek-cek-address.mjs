@@ -1,13 +1,23 @@
 import index from '../web-data/dnipro.json' with {type:'json'};
-import { dtekSource, dtekGroups, dtekMenu, menuKey, cekAddresses } from './dnipro.mjs';
+import regions from '../web-data/dtek.json' with {type:'json'};
+import { dtekMenu } from './dtek.mjs';
+import { cekAddresses } from './dnipro.mjs';
 import { readText } from './source-text.mjs';
 
-const directory=(cities,remote)=>({
-  asOf:index.asOf, remote, localOnly:true,
+const directory=(cities,asOf,remote)=>({
+  asOf, remote, localOnly:true,
   places:Object.fromEntries(Object.keys(cities).map(id=>[id,{hasStreets:true}]))
 });
-export const dtekDirectory=directory(index.dtek,true);
-export const cekDirectory=directory(index.cek,false);
+export const cekDirectory=directory(index.cek,index.asOf,false);
+
+export function dtekAddress(network) {
+  const data=network.id==='dtek-dnipro' ? index : regions;
+  const cities=data===index ? index.dtek : data[network.id];
+  return {
+    directory:directory(cities,data.asOf,true),
+    addressLookup:(request,id,date,fetcher,kv)=>lookupDtek(network,cities,data.asOf,request,id,fetcher,kv)
+  };
+}
 
 const reply=(data,status=200)=>Response.json(data,{status,headers:{
   'Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'
@@ -48,18 +58,21 @@ export async function lookupCek(request,id,date,fetcher) {
 
 // Exactly the street selected in the public menu is sent to the form.
 // Its temporary session and form token never leave these two requests.
-async function streetHouses(page,html,city,street,fetcher) {
+async function streetHouses(network,page,html,city,street,fetcher) {
+  const {source,csrf}=network;
   const token=html.match(/name="csrf-token" content="([^"]+)"/)?.[1]
-    ?? html.match(/name="_csrf-dtek-dnem" value="([^"]+)"/)?.[1];
+    ?? html.match(new RegExp('name="'+csrf+'" value="([^"]+)"'))?.[1];
   if (!token) throw Error('Form unavailable');
   const body=new URLSearchParams({method:'getHomeNum'});
-  Object.entries({'_csrf-dtek-dnem':token,city,street,house:'',apartment:''}).forEach(([key,value],i)=>{
+  const fields={[csrf]:token};
+  if (network.id!=='dtek-kyiv') fields.city=city;
+  Object.entries({...fields,street,house:'',apartment:''}).forEach(([key,value],i)=>{
     body.set('data['+i+'][name]',key);
     body.set('data['+i+'][value]',value);
   });
-  const origin=new URL(dtekSource).origin;
+  const origin=new URL(source).origin;
   const cookies=page.headers.getSetCookie?.()??page.headers.getAll?.('Set-Cookie')??[];
-  const headers={Origin:origin,Referer:dtekSource,'X-Requested-With':'XMLHttpRequest','X-CSRF-Token':token};
+  const headers={Origin:origin,Referer:source,'X-Requested-With':'XMLHttpRequest','X-CSRF-Token':token};
   if (cookies.length) headers.Cookie=cookies.map(v=>v.split(';')[0]).join('; ');
   const response=await fetcher(origin+'/ua/ajax',{...options(),method:'POST',headers,body});
   const result=JSON.parse(await readText(response));
@@ -68,13 +81,13 @@ async function streetHouses(page,html,city,street,fetcher) {
   for (const [name,info] of Object.entries(result.data)) {
     const codes=info?.sub_type_reason;
     if (!label(name) || !Array.isArray(codes) || !codes.length) continue;
-    const queues=dtekGroups.filter(q=>codes.includes('GPV'+q));
+    const queues=network.queues.filter(q=>codes.includes('GPV'+q));
     if (queues.length===codes.length) houses.push([name,name,queues]);
   }
   return houses;
 }
 
-export async function lookupDtek(request,id,date,fetcher,kv) {
+async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
   const post=request.method==='POST';
   let streetId;
   if (post) {
@@ -88,13 +101,13 @@ export async function lookupDtek(request,id,date,fetcher,kv) {
       if (!label(streetId)) return invalid();
     } catch { return invalid(); }
   }
-  if (typeof id!=='string' || !Object.hasOwn(index.dtek,id)) return missing();
-  const city=index.dtek[id];
-  const streetList=names=>reply({id,operator:'dtek-dnipro',asOf:index.asOf,
+  if (typeof id!=='string' || !Object.hasOwn(cities,id)) return missing();
+  const city=cities[id];
+  const streetList=names=>reply({id,operator:network.id,asOf,
     streets:Object.fromEntries(names.map(s=>[s,s]))});
   if (!post && kv) {
     try {
-      const cached=await kv.get(menuKey,'json');
+      const cached=await kv.get(network.menuKey,'json');
       const names=cached?.[city]?.filter(label);
       if (names?.length) return streetList(names);
     } catch { /* The live form is still available when the cache is down. */ }
@@ -104,13 +117,13 @@ export async function lookupDtek(request,id,date,fetcher,kv) {
   // One retry for a transient connection or server failure, never a 4xx.
   for (let attempt=0;attempt<2;attempt++) {
     try {
-      const page=await fetcher(dtekSource,options());
+      const page=await fetcher(network.source,options());
       const html=await readText(page);
-      const names=dtekMenu(html)[city]?.filter(label);
+      const names=dtekMenu(html,network)[city]?.filter(label);
       if (!names?.length) return missing();
       if (!post) return streetList(names);
       if (!names.includes(streetId)) return missing();
-      const houses=await streetHouses(page,html,city,streetId,fetcher);
+      const houses=await streetHouses(network,page,html,city,streetId,fetcher);
       return houses.length ? reply({houses}) : missing();
     } catch (error) {
       if (/HTTP [34]|TimeoutError/.test(String(error)) || attempt) return unavailable();

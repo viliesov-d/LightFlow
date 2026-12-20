@@ -23,6 +23,18 @@ export const remoteAddressScript=String.raw`
     result.textContent=number && lookupButton.hidden
       ? 'Виберіть будинок із переліку' : 'Адресу перевіряє '+operator.name;
   }
+  function addressError(text,retry=true) {
+    retryAddress.hidden=!retry;
+    const result=el('address-result');
+    result.textContent=text;
+    if (operator.id.startsWith('dtek-')) {
+      const link=makeNode('a','','Перевірити на сайті ДТЕК ↗');
+      link.href=operator.source;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      result.append(' ',link);
+    }
+  }
   async function requestAddress(houseId) {
     cancelLookup();
     const request=addressRequest=new AbortController();
@@ -37,9 +49,8 @@ export const remoteAddressScript=String.raw`
       const data=await response.json();
       if (request!==addressRequest) return;
       if (!response.ok) {
-        retryAddress.hidden=response.status!==503;
-        result.textContent=response.status===404 ? (houseId?'Підчергу не визначено':'Немає переліку будинків')
-          : 'Не вдалося отримати дані. Спробуйте ще раз.';
+        addressError(response.status===404 ? (houseId?'Підчергу не визначено':'Немає переліку будинків')
+          : 'Не вдалося отримати дані. Спробуйте ще раз.',response.status===503);
         return;
       }
       if (!houseId) {
@@ -52,10 +63,7 @@ export const remoteAddressScript=String.raw`
       }
       offerQueues(data.queues);
     } catch {
-      if (request===addressRequest) {
-        result.textContent='Не вдалося отримати дані';
-        retryAddress.hidden=false;
-      }
+      if (request===addressRequest) addressError('Не вдалося отримати дані');
     } finally {
       if (request===addressRequest) {
         addressRequest=null;
