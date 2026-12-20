@@ -34,7 +34,7 @@ export const remoteAddressScript=String.raw`
       el('primary-address').hidden=true;
       el('kyiv-backup').hidden=false;
       el('backup-street').value=street?.name || '';
-      result.textContent='Введіть повну назву вулиці й номер будинку';
+      result.textContent='';
       return;
     }
     if (operator.id.startsWith('dtek-')) {
