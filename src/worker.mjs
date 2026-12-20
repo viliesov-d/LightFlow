@@ -116,10 +116,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         }});
       }
       const url = new URL(request.url);
-      const addressPost=/^\/ukraine\/addresses\/(kirovohrad|dtek-dnipro|dtek-odesa|zhytomyr)$/.exec(url.pathname);
+      const addressPost=/^\/ukraine\/addresses\/([a-z][a-z0-9-]+)$/.exec(url.pathname);
       if (request.method==='POST' && addressPost) {
         const op=operators.find(o=>o.id===addressPost[1]);
-        return op?.addressLookup ? op.addressLookup(request,null,kyivClock(now()).date,fetcher) : jsonResponse({error:'not_found'},404);
+        return op?.directory?.remote && op.addressLookup ? op.addressLookup(request,null,kyivClock(now()).date,fetcher) : jsonResponse({error:'not_found'},404);
       }
       if (request.method !== 'GET') return jsonResponse({error: 'method_not_allowed'}, 405);
 

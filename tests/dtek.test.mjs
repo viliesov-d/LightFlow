@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { operators, QUEUES, trustedSource } from '../src/operators.mjs';
+import { createWorker } from '../src/worker.mjs';
+import { catalog } from '../web-data/ukraine.mjs';
+
+const at=new Date('2026-12-20T12:00:00Z');
+const dates=['2026-12-20','2026-12-21'];
+const networks=[
+  ['dtek-kyiv','kem','UA80000000000093317','м. Київ','60.1'],
+  ['dtek-kyiv-region','krem','UA32060050010081797','м. Бровари','6.2'],
+  ['dtek-odesa','oem','UA51100270010076757','м. Одеса','6.2']
+];
+const active=id=>operators.find(o=>o.id===id);
+const hours=Object.fromEntries(Array.from({length:24},(_,i)=>[i+1,'yes']));
+const html=(data,menu={})=>'<meta name="csrf-token" content="private">\nDisconSchedule.streets = '+
+  JSON.stringify(menu)+'\nDisconSchedule.fact = '+JSON.stringify({data})+';</script>';
+
+test('DTEK uses separate daily tables, groups and exact source links for Kyiv, its region and Odesa',async()=>{
+  // Group 1.1 on 20 December, in the order of the three official pages.
+  const samples=[
+    [{9:'second',10:'no',11:'no',12:'no',13:'no',14:'first',20:'no',21:'no',22:'no',23:'no'},
+      [{start:'08:30',end:'13:30'},{start:'19:00',end:'23:00'}]],
+    [{13:'no',14:'no',15:'no',16:'no',17:'no',23:'second',24:'no'},
+      [{start:'12:00',end:'17:00'},{start:'22:30',end:'24:00'}]],
+    [{},[]]
+  ];
+  for(const [i,[id,code,,,last]] of networks.entries()){
+    const op=active(id);
+    assert.ok(op,id);
+    const source='https://www.dtek-'+code+'.com.ua/ua/shutdowns';
+    assert.deepEqual(op.queues,code==='kem'?Array.from({length:60},(_,i)=>i+1+'.1'):QUEUES);
+    assert.ok(trustedSource(op,source) && !trustedSource(op,source+'/other'));
+    assert.ok(!trustedSource(op,active('dtek-dnipro').source));
+    const [changes,expected]=samples[i];
+    const today={'GPV1.1':{...hours,...changes},['GPV'+last]:{...hours,3:'maybe'},'GPV1001.1':hours};
+    const load=data=>op.collect({dates,fetcher:url=>{
+      assert.equal(url,source);
+      return new Response(html(data));
+    }});
+    const rows=await load({1797717600:today,1797804000:{'GPV1.1':hours}});
+    assert.equal(rows.length,op.queues.length*2);
+    assert.ok(rows.every(row=>row.operator===id && row.sourceUrl===source));
+    assert.deepEqual(rows[0].outages,expected);
+    assert.equal(rows.find(r=>r.queue===last).kind,'unknown');
+    assert.deepEqual(rows.find(r=>r.date===dates[1]).outages,[]);
+    const corrected=await load({1797717600:{'GPV1.1':{...hours,1:'first'}}});
+    assert.equal(corrected.length,op.queues.length);
+    assert.deepEqual(corrected[0].outages,[{start:'00:00',end:'00:30'}]);
+  }
+});
+
+test('DTEK only links unambiguous localities and never matches the village named Kyiv',()=>{
+  const {places}=JSON.parse(catalog);
+  for(const [id,,place] of networks){
+    const op=active(id);
+    assert.ok(op?.directory.places[place],id);
+    const region=places.filter(([code])=>code.startsWith(place.slice(0,4)));
+    const unique=new Map();
+    for(const [code,type,name] of region){
+      const key=type+' '+name;
+      unique.set(key,unique.has(key)?null:code);
+    }
+    const allowed=new Set(unique.values());
+    assert.ok(Object.keys(op.directory.places).every(code=>allowed.has(code)));
+    assert.equal(op.directory.localOnly,true);
+  }
+  assert.deepEqual(Object.keys(active('dtek-kyiv').directory.places),['UA80000000000093317']);
+  assert.ok(active('dtek-kyiv-region').directory.places.UA32080150010049888);
+  assert.ok(active('dtek-odesa').directory.places.UA51080030010072039);
+});
+
+test('cached streets and live house searches stay on the correct DTEK network',async()=>{
+  const cache=new Map();
+  const kv={get:async(k,type)=>type==='json'?JSON.parse(cache.get(k)??'null'):cache.get(k),
+    put:async(k,v)=>cache.set(k,v)};
+  const url='https://lightflow.test/ukraine/addresses/';
+  for(const [operator,code,id,city,queue] of networks){
+    const op=active(operator);
+    const street='вул. Приклад '+code;
+    const menu=code==='kem'?[street]:{[city]:[street]};
+    const page=html({1797717600:{['GPV'+queue]:hours}},menu);
+    await op.collect({dates,kv,fetcher:()=>new Response(page)});
+    const calls=[];
+    const worker=createWorker({now:()=>at,fetcher:(target,options)=>{
+      calls.push(target);
+      if(target===op.source) return new Response(page);
+      const fields=options.body;
+      assert.equal(fields.get('method'),'getHomeNum');
+      assert.equal(options.headers.Referer,op.source);
+      const values=[...fields.values()];
+      assert.ok(values.includes(street));
+      assert.equal(values.includes('city'),code!=='kem');
+      assert.equal(values.includes(city),code!=='kem');
+      return Response.json({result:true,data:{
+        '1':{sub_type_reason:['GPV'+queue]},'2':{sub_type_reason:['GPV1001.1']},
+        '3':{sub_type_reason:[code==='kem'?'GPV1.2':'GPV60.1']}
+      }});
+    }});
+    const get=place=>worker.fetch(new Request(url+place+'?operator='+operator),{SCHEDULES:kv});
+    const post=params=>worker.fetch(new Request(url+operator,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id,streetId:street,...params})}),{SCHEDULES:kv});
+    const list=await (await get(id)).json();
+    assert.equal(list.operator,operator);
+    assert.deepEqual(list.streets,{[street]:street});
+    const other=networks.find(n=>n[0]!==operator)[2];
+    assert.equal((await get(other)).status,404);
+    assert.equal((await post({id:other})).status,404);
+    assert.equal((await post({houseId:'1'})).status,400);
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(await (await post({})).json(),{houses:[['1','1',[queue]]]});
+    assert.deepEqual(calls,[op.source,'https://www.dtek-'+code+'.com.ua/ua/ajax']);
+  }
+  assert.equal(cache.size,6);
+  assert.ok(![...cache.values()].join('').includes('private'));
+});
+
+test('a hidden fact table cannot certify a day without outages',async()=>{
+  const page='DisconSchedule.showTableFact = false;\n'+html({1797717600:{'GPV1.1':hours}});
+  const rows=await active('dtek-kyiv').collect({dates,fetcher:()=>new Response(page)});
+  assert.equal(rows[0].kind,'unknown');
+  assert.equal(rows[0].outages,undefined);
+});

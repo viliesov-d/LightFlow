@@ -103,8 +103,8 @@ test('an explicit schedule link works with or without storage and leaves the sav
   }
 });
 
-test('a restored Kyiv selection cannot show Cherkasy even with an old queue and refresh timers',async()=>{
-  const site=await open({preview:true,place:'UA80000000000093317',queue:'1.1'});
+test('the village named Kyiv cannot show city or Cherkasy data even with an old queue and refresh timers',async()=>{
+  const site=await open({preview:true,place:'UA48040230080020671',queue:'1.1'});
   assert.equal(site.element('place-name').textContent,'Київ');
   assert.equal(site.element('no-coverage').hidden,false);
   for(const id of ['schedule','queue-field','address-panel','site-footer']) assert.ok(site.element(id).hidden);
@@ -129,7 +129,7 @@ test('a changed mapping or operator cannot leak a previous manual selection',asy
 test('the same 1.1 in another region has its own groups and old links keep the saved profile',async()=>{
   const extra={id:'capital',name:'Тестовий оператор',regions:['UA80'],queues:['1.1','B'],
     source:'https://capital.example/',links:['https://capital.example/']};
-  const doc=await landingResponse({preview:true,operators:[...operators,extra]}).text();
+  const doc=await landingResponse({preview:true,operators:[...operators.filter(op=>op.id!=='dtek-kyiv'),extra]}).text();
   const compiled=new Script(doc.match(/<script>([\s\S]*?)<\/script>/)[1]);
   const opts={preview:true,compiled,place:'UA80000000000093317',queue:'1.1',operator:'capital'};
   for (const [search,expected] of [['','capital'],['?queue=1.1','cherkasy'],['?operator=capital&queue=1.1','capital']]){
@@ -181,4 +181,20 @@ test('Dnipro waits for a network and clears the queue on every switch',async()=>
   const restored=await open({place,operator:'dtek-dnipro',queue:'18.1'});
   assert.match(restored.calls.at(-1),/operator=dtek-dnipro&queue=18.1/);
   assert.equal(restored.element('place-name').textContent,'Дніпро');
+});
+
+test('Kyiv city, region and Odesa never restore another network’s 1.1',async()=>{
+  for (const [place,id,count] of [
+    ['UA80000000000093317','dtek-kyiv',60],
+    ['UA32060050010081797','dtek-kyiv-region',12],
+    ['UA51100270010076757','dtek-odesa',12]
+  ]) {
+    const operator=id==='dtek-kyiv'?'dtek-kyiv-region':'dtek-kyiv';
+    const site=await open({place,operator,queue:'1.1'});
+    assert.equal(site.element('address-toggle').hidden,false);
+    assert.equal(site.element('queue-select').children.length,count+1);
+    assert.deepEqual(site.calls,[catalogURL,'/api/v2/schedule?operator='+id+'&queue=all&date=2026-12-19']);
+    const restored=await open({place,operator:id,queue:'1.1'});
+    assert.equal(restored.calls.at(-1),'/api/v2/schedule?operator='+id+'&queue=1.1&date=2026-12-19');
+  }
 });

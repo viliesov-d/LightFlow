@@ -1,10 +1,8 @@
 import { groups } from './kirovohrad.mjs';
 import { readText } from './source-text.mjs';
 
-export const dtekSource='https://www.dtek-dnem.com.ua/ua/shutdowns';
 export const cekSource='https://cek.dp.ua/index.php/cpojivaham/vidkliuchennia.html';
 export const cekAddresses='https://cek.dp.ua/index.php/cpojivaham/pobutovi-spozhyvachi/viznachennya-chergy.html';
-export const dtekGroups=Array.from({length:18},(_,i)=>(i+1)+'.1');
 
 const months='січня лютого березня квітня травня червня липня серпня вересня жовтня листопада грудня'.split(' ');
 function cekDate(date) {

@@ -97,11 +97,11 @@
       "regions": ["UA80"],
       "territory": "Київ",
       "url": "https://www.dtek-kem.com.ua/ua/shutdowns",
-      "schedule": "form",
-      "addresses": "form",
+      "schedule": "daily",
+      "addresses": "partial",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "dtek-kyiv-region",
@@ -109,11 +109,11 @@
       "regions": ["UA32"],
       "territory": "Київська область",
       "url": "https://www.dtek-krem.com.ua/ua/shutdowns",
-      "schedule": "form",
-      "addresses": "form",
+      "schedule": "daily",
+      "addresses": "partial",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "kirovohrad",
@@ -158,7 +158,7 @@
       "territory": "Одеська область",
       "url": "https://www.dtek-oem.com.ua/ua/shutdowns",
       "schedule": "daily",
-      "addresses": "form",
+      "addresses": "partial",
       "validity": null,
       "reuse": "unconfirmed",
       "status": "active"
