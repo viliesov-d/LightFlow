@@ -87,7 +87,7 @@ export const remoteAddressScript=String.raw`
       if (request!==addressRequest) return;
       if (!response.ok) {
         addressError(response.status===404 ? (houseId?'Підчергу не визначено':'Немає переліку будинків')
-          : 'Не вдалося отримати дані. Спробуйте ще раз.',response.status===503);
+          : 'Адресний пошук недоступний. Підчергу можна вибрати вручну.',response.status===503);
         return;
       }
       if (!houseId) {
