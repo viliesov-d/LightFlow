@@ -2,7 +2,9 @@
 import { settlements } from './settlements.mjs';
 import addressDirectory from './address-directory.json' with {type:'json'};
 import { locationMarkup, pickerMarkup, pickerScript } from './location-picker.mjs';
-import { styles } from './web-theme.mjs';
+import { styles, previewStyles } from './web-theme.mjs';
+import { coverage, catalogURL } from './web-directory.mjs';
+import { nationalSearch } from './ukraine-search.mjs';
 
 export const countdownScript = String.raw`
   const minute = clock => Number(clock.slice(0,2))*60 + Number(clock.slice(3,5));
@@ -35,7 +37,47 @@ const brand = `<svg viewBox="0 0 30 36" class="mark" aria-hidden="true" fill="cu
   <path d="M14 1h13L15 15h13L5 35l7-16H1Z"/>
 </svg>LightFlow`;
 
-const HTML = String.raw`<!doctype html>
+const catalogBoot = String.raw`
+  ${nationalSearch}
+  let national;
+  try {
+    const response = await fetch('${catalogURL}');
+    if (!response.ok) throw Error('Directory unavailable');
+    const data = await response.json();
+    national = prepareCatalog(data);
+    const select = el('region-select');
+    for (const [code,name] of Object.entries(national.regions)) {
+      select.add(new Option(code==='UA80'||code==='UA85' ? 'м. '+name : name,code));
+    }
+    el('directory-load').hidden = true;
+  } catch {
+    el('directory-status').textContent = 'Не вдалося завантажити населені пункти';
+    el('directory-retry').hidden = false;
+    el('directory-retry').addEventListener('click',()=>location.reload());
+    return;
+  }
+`;
+
+const previewHead = `
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="preload" href="${catalogURL}" as="fetch" crossorigin="anonymous">`;
+
+const previewLoading = `
+<div id="directory-load">
+  <div class="brand">${brand}</div>
+  <p id="directory-status" role="status">Завантажуємо населені пункти…</p>
+  <button id="directory-retry" type="button" hidden>Спробувати знову</button>
+</div>`;
+
+const previewEmpty = `
+  <section id="no-coverage" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#calendar"/></svg>
+    <h2>Графік для цього населеного пункту поки недоступний</h2>
+    <p id="coverage-place"></p>
+  </section>`;
+
+function renderLanding(preview) {
+  return String.raw`<!doctype html>
 <html lang="uk">
 <head>
   <meta charset="utf-8">
@@ -46,10 +88,10 @@ const HTML = String.raw`<!doctype html>
   <meta name="apple-mobile-web-app-title" content="LightFlow">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області.">
+  ${preview ? previewHead : '<meta name="description" content="LightFlow — онлайн-графік електропостачання для Черкаської області.">'}
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8'/%3E%3Cpath fill='%23ffda52' d='M17 3H28L18 15H29L8 33L14 19H4Z'/%3E%3C/svg%3E">
-  <title>LightFlow — години відключень</title>
-  <style>${styles}</style>
+  <title>LightFlow — ${preview?'Населені пункти України':'години відключень'}</title>
+  <style>${styles}${preview?previewStyles:''}</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -65,6 +107,7 @@ const HTML = String.raw`<!doctype html>
   <symbol id="bulb" viewBox="0 0 32 32"><path d="M13 26h6m-5 3h4M12 22c0-3-3.5-4.1-3.5-8.5a7.5 7.5 0 0 1 15 0C23.5 18 20 19 20 22Z"/><path d="M16 1v1.6M4 13H2m28 0h-2M6.5 5.8 5 4.3m20.5 1.5L27 4.3M16 22v-7m-2.5-1.5L16 15l2.5-1.5"/></symbol>
   <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h2m4 0h2m-8 3h2"/></symbol>
 </svg>
+${preview?previewLoading:''}
 <main id="location-screen" hidden>
   <header class="location-header">
     <button id="cancel-location" type="button" hidden>
@@ -72,13 +115,14 @@ const HTML = String.raw`<!doctype html>
     </button>
     <div class="brand">${brand}</div>
   </header>
-  ${locationMarkup}
+  ${locationMarkup(preview)}
 </main>
 <main id="home" hidden tabindex="-1" aria-labelledby="place-name">
   <header class="picker">
     <h1 class="brand">${brand}</h1>
     ${pickerMarkup}
   </header>
+  ${preview?previewEmpty:''}
   <section id="schedule" aria-label="Графік електропостачання">
     <div class="day-nav" role="group" aria-label="День">
       <button id="today" type="button" aria-pressed="true">Сьогодні</button>
@@ -125,7 +169,7 @@ const HTML = String.raw`<!doctype html>
       <div id="queue-rows"></div>
     </section>
   </section>
-  <footer>
+  <footer id="site-footer">
     <a id="source-link" href="${addressDirectory.source}" rel="noopener noreferrer" target="_blank">
       <span id="source-name">Черкасиобленерго</span>
       <svg class="icon" aria-hidden="true"><use href="#external"/></svg>
@@ -136,7 +180,7 @@ const HTML = String.raw`<!doctype html>
   </footer>
 </main>
 <script>
-(function () {
+(${preview?'async ':''}function () {
   'use strict';
   const el = id => document.getElementById(id);
   ${countdownScript}
@@ -310,7 +354,7 @@ const HTML = String.raw`<!doctype html>
     } else updateDialClock();
   }
   function updateDialClock() {
-    if(document.hidden || home.hidden)return;
+    if(document.hidden || home.hidden || !hasCoverage())return;
     if(el('day').dateTime!==scheduleDate()) {
       load();
       return;
@@ -368,12 +412,13 @@ const HTML = String.raw`<!doctype html>
     el('empty').hidden=true;
   }
 
-  const settlements=${JSON.stringify(settlements).replace(/</g,'\\u003c')};
-  const directory=${JSON.stringify(addressDirectory).replace(/</g,'\\u003c')};
+  ${preview ? catalogBoot : 'const national = null;'}
+  const settlements=${preview?'[]':JSON.stringify(settlements).replace(/</g,'\\u003c')};
+  const directory=${JSON.stringify(preview?coverage:addressDirectory).replace(/</g,'\\u003c')};
   let pending=null;
   ${pickerScript}
   async function load() {
-    if(home.hidden)return;
+    if(home.hidden || !hasCoverage())return;
     pending?.abort();
     const request=new AbortController();
     pending=request;
@@ -415,7 +460,7 @@ const HTML = String.raw`<!doctype html>
   el('reload').addEventListener('click',load);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
   setInterval(()=>{if(!document.hidden)load();}, 2*60*1000);
-  if (!home.hidden) {
+  if (!home.hidden && hasCoverage()) {
     resetDisplay();
     load();
   }
@@ -424,8 +469,14 @@ const HTML = String.raw`<!doctype html>
 </body>
 </html>`;
 
-export function landingResponse() {
-  return new Response(HTML, {status: 200, headers: {
+}
+
+const HTML = renderLanding(false);
+let previewHTML;
+export function landingResponse({preview=false}={}) {
+  if (preview) previewHTML ??= renderLanding(true);
+  return new Response(preview ? previewHTML : HTML, {status: 200, headers: {
+    ...(preview ? {'X-Robots-Tag':'noindex, nofollow'} : {}),
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',

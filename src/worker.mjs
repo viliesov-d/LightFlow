@@ -1,4 +1,5 @@
 import { landingResponse } from './landing.mjs';
+import { directoryResponse } from './web-directory.mjs';
 import { manifestResponse, touchIconResponse } from './app-assets.mjs';
 import { groupDay, minuteOf } from './periods.mjs';
 import {OFFICIAL_TELEGRAM,parseTelegramChannel,newestTelegramForDate} from './telegram.mjs';
@@ -270,6 +271,8 @@ export function createWorker({now = () => new Date(), fetcher = fetch} = {}) {
 
       const url = new URL(request.url);
       if (url.pathname === '/') return landingResponse();
+      if (url.pathname==='/ukraine' || url.pathname==='/ukraine/') return landingResponse({preview:true});
+      if (url.pathname.startsWith('/ukraine/')) return directoryResponse(url.pathname);
       if (url.pathname === '/manifest.webmanifest') return manifestResponse();
       if (url.pathname === '/apple-touch-icon.png') return touchIconResponse();
       const at = now();
