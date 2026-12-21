@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-20",
+  "asOf": "2026-12-21",
   "reference": "https://sies.gov.ua/zvernennya-gromadyan/najbilsh-zapituvana-informaciya/grafiki-vidklyuchen-elektropostachannya-operatoriv-sistemi-rozpodilu",
   "uncovered": [
     "UA01",
@@ -168,12 +168,12 @@
       "name": "Полтаваобленерго",
       "regions": ["UA53"],
       "territory": "Полтавська область",
-      "url": "https://www.poe.pl.ua/disconnection/hrafik-pohodynnoho-vidkliuchennia-elektroenerhii/",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "url": "https://www.poe.pl.ua/disconnection/power-outages/",
+      "schedule": "interactive",
+      "addresses": "lookup",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "prykarpattia",

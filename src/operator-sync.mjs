@@ -54,8 +54,9 @@ function normalize(row,previous,operator,date,queue) {
   if (row.kind==='unknown') return {...unknown('new_revision_not_verified'),...source};
   if (row.kind!=='schedule') return unknown('invalid_data');
   try {
-    groupDay(row.outages);
+    groupDay(row.outages,row.switching);
     return {...base,...source,kind:'schedule',timezone:'Europe/Kyiv',
+      ...(row.switching?.length ? {switching:row.switching.map(({start,end})=>({start,end}))} : {}),
       outages:row.outages.map(({start,end})=>({start,end}))};
   } catch { return unknown('invalid_data'); }
 }
@@ -63,7 +64,7 @@ function normalize(row,previous,operator,date,queue) {
 function sameContent(a,b) {
   return a && a.kind===b.kind && a.reason===b.reason && a.sourceUrl===b.sourceUrl &&
     a.sourceKind===b.sourceKind && a.publishedAtLocal===b.publishedAtLocal &&
-    JSON.stringify(a.outages)===JSON.stringify(b.outages);
+    JSON.stringify(a.outages)===JSON.stringify(b.outages) && JSON.stringify(a.switching)===JSON.stringify(b.switching);
 }
 
 async function saveDay(kv,operator,date,rows,checks,now) {

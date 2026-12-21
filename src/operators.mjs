@@ -5,6 +5,7 @@ import { collectCherkasy, isCherkasyArticle } from './cherkasy-collector.mjs';
 import { collectKirovohrad, groups, source } from './kirovohrad.mjs';
 import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 
+import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectCek, cekSource } from './dnipro.mjs';
 import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
 import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
@@ -17,6 +18,7 @@ export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+
 
 // A registry entry is evidence for review, never permission to fetch a URL.
 const alternateSources=new Map([
+  ['poltava',poltavaBackup],
   ['dtek-kyiv',yasnoSource],
   ['dtek-kyiv-region',regionBackupSource]
 ]);
@@ -27,6 +29,11 @@ const adapters={
     links:[network.source,alternateSources.get(network.id)].filter(Boolean),
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
+  poltava:{
+    queues:QUEUES, regions:['UA53'], links:[poltavaSource,poltavaBackup],
+    collect:collectPoltava,
+    addressUrl:'https://www.poe.pl.ua/disconnection/poshuk-vidkliuchennia-za-osobovym-rakhunkom/'
+  },
   zhytomyr:{
     queues:QUEUES,directory:zhytomyrDirectory,regions:['UA18'],links:[zhytomyrSource],
     collect:collectZhytomyr,addressLookup:lookupZhytomyr,
@@ -56,7 +63,7 @@ export function trustedSource(operator,url) {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
     if (url===alternateSources.get(operator.id)) return true;
-    if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek'].includes(operator.id)) return url===operator.source;
+    if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek','poltava'].includes(operator.id)) return url===operator.source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     return operator.links.some(prefix=>url.startsWith(prefix));
   } catch { return false; }

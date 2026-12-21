@@ -12,14 +12,17 @@ function clockOf(total) {
   return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
 }
 
-export function groupDay(outages) {
+export function groupDay(outages, switching = []) {
   if (!Array.isArray(outages)) throw new Error('Немає перевіреного списку відключень');
-  const intervals = outages.map(interval => {
+  if (!Array.isArray(switching)) throw new Error('Невідомі періоди перемикання');
+  const periods = (list, state) => list.map(interval => {
     const start = minuteOf(interval.start);
     const end = minuteOf(interval.end, {allowEndOfDay: true});
     if (start >= end) throw new Error('Неправильний інтервал відключення');
-    return {start, end};
-  }).sort((a, b) => a.start - b.start);
+    return {start, end, state};
+  });
+  const intervals = [...periods(outages,'scheduled_off'), ...periods(switching,'switching')]
+    .sort((a,b) => a.start - b.start);
   for (let i = 1; i < intervals.length; i++) {
     if (intervals[i].start < intervals[i - 1].end) {
       throw new Error('Перетин інтервалів відключення');
@@ -39,7 +42,7 @@ export function groupDay(outages) {
   let cursor = 0;
   for (const interval of intervals) {
     add(cursor, interval.start, 'scheduled_on');
-    add(interval.start, interval.end, 'scheduled_off');
+    add(interval.start, interval.end, interval.state);
     cursor = interval.end;
   }
   add(cursor, 1440, 'scheduled_on');

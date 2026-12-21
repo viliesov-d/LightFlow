@@ -23,8 +23,8 @@ export function directoryResponse(path,operatorId='cherkasy',active=operators) {
 
 // Send only queue coverage to the homepage. Load one street list when requested.
 export function browserOperators(active) {
-  return active.map(({id,name,regions,queues,links,source,directory,placeIds,notice})=>{
-    const entry={id,name,regions,queues,links,source,placeIds,notice};
+  return active.map(({id,name,regions,queues,links,source,directory,placeIds,notice,addressUrl})=>{
+    const entry={id,name,regions,queues,links,source,placeIds,notice,addressUrl};
     if (!directory || directory.remote || directory.localOnly) return {...entry,directory};
     const places=Object.fromEntries(Object.entries(directory.places).map(([code,{streets,...place}])=>
       [code,{...place,hasStreets:Object.keys(streets??{}).length>0}]));
