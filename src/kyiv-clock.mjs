@@ -1,3 +1,4 @@
+export const FRESH_FOR_MS = 20 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const formatter = new Intl.DateTimeFormat('en-GB', {

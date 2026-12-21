@@ -1,6 +1,6 @@
 import index from '../web-data/dnipro.json' with {type:'json'};
 import regions from '../web-data/dtek.json' with {type:'json'};
-import { dtekMenu } from './dtek.mjs';
+import { dtekMenu, refreshMenu } from './dtek.mjs';
 import { cekAddresses } from './dnipro.mjs';
 import { readText } from './source-text.mjs';
 import { reply, missing, unavailable, invalid, label, options } from './address-response.mjs';
@@ -128,8 +128,10 @@ async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
     try {
       const page=await fetcher(network.source,options());
       const html=await readText(page);
-      const names=streets(dtekMenu(html,network));
+      const menu=dtekMenu(html,network);
+      const names=streets(menu);
       if (!names.size) return missing();
+      if (!post && network.id==='dtek-kyiv-region') await refreshMenu(kv,network,()=>menu);
       if (!post) return streetList(names);
       if (!names.has(streetId)) return missing();
       const houses=await streetHouses(network,page,html,names.get(streetId),streetId,fetcher);

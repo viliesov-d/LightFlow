@@ -6,13 +6,12 @@ import { groupDay, minuteOf } from './periods.mjs';
 import { QUEUE } from './cherkasy.mjs';
 import { operators as liveOperators, QUEUES } from './operators.mjs';
 import { CHECKS, dayKey, readRecord, syncOperators } from './operator-sync.mjs';
-import { kyivClock, tomorrowOf } from './kyiv-clock.mjs';
+import { kyivClock, tomorrowOf, FRESH_FOR_MS } from './kyiv-clock.mjs';
 
 export { kyivClock, tomorrowOf, QUEUES };
 const REGION = 'cherkasy';
 const MONITOR_KEY = 'monitor:cherkasy:1.1';
 const MONITOR_INTERVAL_MS = 20 * 60 * 1000;
-const FRESH_FOR_MS = 20 * 60 * 1000;
 const minutesOf = time => {
   return minuteOf(time, {allowEndOfDay: true});
 };
@@ -192,7 +191,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           if (!web) return jsonResponse({date,queues});
           const reasons=Object.fromEntries(views.map(v=>[v.queue,v.reason]));
           const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
-          const backup=views.find(v=>v.kind==='schedule' && v.sourceKind==='yasno');
+          const backup=views.find(v=>v.kind==='schedule' && ['yasno','outage_data_ua'].includes(v.sourceKind));
           return jsonResponse({...identity,queues,reasons,expiresAt,...(backup?{sourceUrl:backup.sourceUrl}:{})});
         }
         const view=scheduleFor(queue);
