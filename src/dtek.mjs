@@ -71,9 +71,23 @@ export async function collectDtek(network,options) {
       await new Promise(resolve=>setTimeout(resolve,400));
     }
   }
-  if (network.id==='dtek-kyiv' && !primary?.length) {
-    const rows=await kyivBackup(options,network.queues);
-    if (rows.length) return rows;
+  if (network.id==='dtek-kyiv') {
+    const key=row=>row.date+':'+row.queue;
+    const rows=new Map((primary??[]).map(row=>[key(row),row]));
+    const incomplete=options.dates.some(date=>network.queues.some(queue=>
+      rows.get(date+':'+queue)?.kind!=='schedule'));
+    if (incomplete) {
+      try {
+        const backup=await kyivBackup(options,network.queues);
+        for (const row of backup) {
+          if (rows.get(key(row))?.kind!=='schedule') rows.set(key(row),row);
+        }
+        if (backup.length) return [...rows.values()];
+      } catch (cause) {
+        if (!primary?.length) throw error??cause;
+        console.warn('Kyiv backup unavailable');
+      }
+    }
   }
   if (error) throw error;
   return primary;
@@ -82,6 +96,11 @@ export async function collectDtek(network,options) {
 async function dailyTable(network,{dates,fetcher,kv}) {
   const {id,queues,source}=network;
   const html=await readText(await fetcher(source));
+  // Street directories are independent of schedule publication.
+  if (kv) {
+    try { await refreshMenu(kv,html,network); }
+    catch { console.warn('DTEK street menu refresh unavailable'); }
+  }
   const fact=html.match(/\bDisconSchedule\.fact\s*=\s*(\{[^\r\n<]+\})\s*;?\s*(?:<\/script>|$)/m);
   if (!fact) throw Error('Missing daily table');
   const {data}=JSON.parse(fact[1]);
@@ -96,10 +115,6 @@ async function dailyTable(network,{dates,fetcher,kv}) {
       const row={operator:id,date,queue,sourceUrl:source,sourceKind:'official_table'};
       rows.push(outages ? {...row,kind:'schedule',outages} : {...row,kind:'unknown'});
     }
-  }
-  if (kv && rows.some(r=>r.kind==='schedule')) {
-    try { await refreshMenu(kv,html,network); }
-    catch { console.warn('DTEK street menu refresh unavailable'); }
   }
   return rows;
 }

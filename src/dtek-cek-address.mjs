@@ -95,13 +95,29 @@ async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
   }
   if (typeof id!=='string' || !Object.hasOwn(cities,id)) return missing();
   const city=cities[id];
+  // Only expand a settlement already matched to a unique regional ID.
+  // Keep the exact spelling used by the form for the house request.
+  function streets(menu) {
+    const regional=['dtek-kyiv-region','dtek-odesa'].includes(network.id);
+    const name=regional && city.match(/^(?:с-ще|смт\.?) (.+)$/)?.[1];
+    const labels=name ? ['с-ще '+name,'смт '+name,'смт. '+name] : [city];
+    const byStreet=new Map();
+    for (const place of labels) {
+      const names=menu?.[place];
+      if (!Array.isArray(names)) continue;
+      for (const street of names) {
+        if (label(street) && !byStreet.has(street)) byStreet.set(street,place);
+      }
+    }
+    return byStreet;
+  }
   const streetList=names=>reply({id,operator:network.id,asOf,
-    streets:Object.fromEntries(names.map(s=>[s,s]))});
+    streets:Object.fromEntries([...names.keys()].map(s=>[s,s]))});
   if (!post && kv) {
     try {
       const cached=await kv.get(network.menuKey,'json');
-      const names=cached?.[city]?.filter(label);
-      if (names?.length) return streetList(names);
+      const names=streets(cached);
+      if (names.size) return streetList(names);
     } catch { /* The live form is still available when the cache is down. */ }
   }
 
@@ -111,11 +127,11 @@ async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
     try {
       const page=await fetcher(network.source,options());
       const html=await readText(page);
-      const names=dtekMenu(html,network)[city]?.filter(label);
-      if (!names?.length) return missing();
+      const names=streets(dtekMenu(html,network));
+      if (!names.size) return missing();
       if (!post) return streetList(names);
-      if (!names.includes(streetId)) return missing();
-      const houses=await streetHouses(network,page,html,city,streetId,fetcher);
+      if (!names.has(streetId)) return missing();
+      const houses=await streetHouses(network,page,html,names.get(streetId),streetId,fetcher);
       return houses.length ? reply({houses}) : missing();
     } catch (error) {
       if (/HTTP [34]|TimeoutError/.test(String(error)) || attempt) return unavailable();

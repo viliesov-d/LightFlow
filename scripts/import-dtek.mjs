@@ -19,7 +19,12 @@ export function matchCities(source,region) {
   const ids=new Map();
   for (const [id,type,name] of places) {
     if (!id.startsWith(region)) continue;
-    const label=labels.get(key(types[type]+' '+name));
+    const current=key(types[type]+' '+name);
+    let label=labels.get(current);
+    if (type==='X' && ['UA32','UA51'].includes(region) && !labels.has(current)) {
+      const legacy=['смт ','смт. '].map(prefix=>key(prefix+name)).filter(k=>labels.has(k));
+      if (legacy.length===1) label=labels.get(legacy[0]);
+    }
     if (label) ids.set(label,ids.has(label)?null:id);
   }
   return Object.fromEntries([...ids].filter(([,id])=>id).map(([label,id])=>[id,label]));
