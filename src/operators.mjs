@@ -7,6 +7,7 @@ import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 
 import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
+import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
 import { collectCek, cekSource } from './dnipro.mjs';
 import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
 import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
@@ -34,6 +35,10 @@ const adapters={
     queues:QUEUES, regions:['UA46'], links:[lvivSource], collect:collectLviv,
     addressUrl:'https://poweron.loe.lviv.ua/shedule-off',
     notice:'Відновлення електропостачання може затриматися до години'
+  },
+  mykolaiv:{
+    queues:QUEUES, regions:['UA48'], links:[mykolaivSource], collect:collectMykolaiv,
+    addressUrl:mykolaivSource, notice:'Для споживачів Атомсервісу діє інший графік'
   },
   poltava:{
     queues:QUEUES, regions:['UA53'], links:[poltavaSource,poltavaBackup],
@@ -69,7 +74,7 @@ export function trustedSource(operator,url) {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
     if (url===alternateSources.get(operator.id)) return true;
-    if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek','poltava','lviv'].includes(operator.id)) return url===operator.source;
+    if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek','poltava','lviv','mykolaiv'].includes(operator.id)) return url===operator.source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     return operator.links.some(prefix=>url.startsWith(prefix));
   } catch { return false; }

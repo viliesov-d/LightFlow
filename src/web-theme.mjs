@@ -93,9 +93,12 @@ input::-webkit-search-cancel-button { display:none }
 .ring-track,.dial-segment { fill:none; stroke-width:29; stroke:var(--shade) }
 .dial-segment.on { stroke:var(--light) }
 .dial-segment.switching { stroke:#76b9ff }
+.dial-segment.possible { stroke:#b095ff }
+.status.possible .icon,.segment.possible .icon,.segment.possible .duration,#possible-note { color:#c2abff }
+.segment.possible .power-time { white-space:nowrap }
 .status.switching .icon,.segment.switching .icon,.segment.switching .duration,#switching-note { color:#8ac5ff }
-.segment.switching { gap:9px }
-#switching-note { font-size:14px; padding:8px 0 12px }
+.segment.switching,.segment.possible { gap:9px }
+#switching-note,#possible-note { font-size:14px; padding:8px 0 12px }
 .address-source .icon { width:16px; color:var(--light) }
 .dial-divider { stroke:#000; stroke-width:2.2px }
 .dial-divider.major { stroke-width:4.5px }

@@ -103,9 +103,26 @@ test('an explicit schedule link works with or without storage and leaves the sav
   }
 });
 
-test('the village named Kyiv cannot show city or Cherkasy data even with an old queue and refresh timers',async()=>{
-  const site=await open({preview:true,place:'UA48040230080020671',queue:'1.1'});
+test('the village named Kyiv shows Mykolaiv queues without inheriting a Kyiv city selection',async()=>{
+  const site=await open({preview:true,place:'UA48040230080020671',operator:'dtek-kyiv',queue:'1.1'});
   assert.equal(site.element('place-name').textContent,'Київ');
+  assert.equal(site.element('source-name').textContent,'Миколаївобленерго');
+  assert.equal(site.element('queue-select').children.length,13);
+  assert.deepEqual(site.calls,[catalogURL,'/api/v2/schedule?operator=mykolaiv&queue=all&date=2026-12-19']);
+});
+
+test('Mykolaiv comparison explains that possible outages are shown in group detail',async()=>{
+  const operator='mykolaiv';
+  const overview={operator,date:'2026-12-19',queues:{'1.1':[]}};
+  const site=await open({place:'UA48060150010035747',operator,overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(site.element('overview-info').textContent,/можливі відключення/);
+  assert.equal(site.element('queue-rows').children[0].children[1].textContent,'Без планових відключень');
+});
+
+test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
+  const site=await open({preview:true,place:'UA07080170010083384',queue:'1.1'});
+  assert.equal(site.element('place-name').textContent,'Луцьк');
   assert.equal(site.element('no-coverage').hidden,false);
   for(const id of ['schedule','queue-field','address-panel','site-footer']) assert.ok(site.element(id).hidden);
   site.tick();

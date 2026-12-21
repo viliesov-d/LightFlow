@@ -54,9 +54,10 @@ function normalize(row,previous,operator,date,queue) {
   if (row.kind==='unknown') return {...unknown('new_revision_not_verified'),...source};
   if (row.kind!=='schedule') return unknown('invalid_data');
   try {
-    groupDay(row.outages,row.switching);
+    groupDay(row.outages,row.switching,row.possible);
     return {...base,...source,kind:'schedule',timezone:'Europe/Kyiv',
       ...(row.switching?.length ? {switching:row.switching.map(({start,end})=>({start,end}))} : {}),
+      ...(row.possible?.length ? {possible:row.possible.map(({start,end})=>({start,end}))} : {}),
       outages:row.outages.map(({start,end})=>({start,end}))};
   } catch { return unknown('invalid_data'); }
 }
@@ -64,7 +65,8 @@ function normalize(row,previous,operator,date,queue) {
 function sameContent(a,b) {
   return a && a.kind===b.kind && a.reason===b.reason && a.sourceUrl===b.sourceUrl &&
     a.sourceKind===b.sourceKind && a.publishedAtLocal===b.publishedAtLocal &&
-    JSON.stringify(a.outages)===JSON.stringify(b.outages) && JSON.stringify(a.switching)===JSON.stringify(b.switching);
+    JSON.stringify(a.outages)===JSON.stringify(b.outages) && JSON.stringify(a.switching)===JSON.stringify(b.switching) &&
+    JSON.stringify(a.possible)===JSON.stringify(b.possible);
 }
 
 async function saveDay(kv,operator,date,rows,checks,now) {
@@ -110,8 +112,8 @@ async function saveDay(kv,operator,date,rows,checks,now) {
   return report;
 }
 
-// Up to four HTTP requests per adapter and ten adapters per tick. Distribute
-// larger sets across successive four-minute slots, with three collectors in flight.
+// 11 adapters × 4 external requests leaves six spare on Workers Free.
+// Larger sets rotate across four-minute slots, with three collectors in flight.
 export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=activeOperators}={}) {
   const kv=env?.SCHEDULES;
   if (!kv) throw Error('Missing Cloudflare KV binding SCHEDULES');
@@ -121,7 +123,7 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
   const prior=await kv.get(CHECKS,'json');
   const checks=Object.fromEntries(Object.entries(prior??{}).filter(([key])=>keys.has(key)));
   const reports={};
-  const rounds=Math.max(1,Math.ceil(operators.length/10));
+  const rounds=Math.max(1,Math.ceil(operators.length/11));
   const slot=Math.floor(at.getTime()/240000)%rounds;
   const due=operators.filter((_,index)=>index%rounds===slot);
   for (let i=0;i<due.length;i+=3) {

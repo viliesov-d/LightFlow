@@ -35,6 +35,19 @@ test('countdown changes direction at the scheduled minute and rounds up the fina
     {at:'16:00',label:'Увімкнення',overnight:false,left:90});
 });
 
+test('a possible outage never makes the countdown promise disconnection or restoration',()=>{
+  const periods=groupDay([{start:'15:00',end:'16:00'}],[{start:'14:30',end:'15:00'}],
+    [{start:'12:00',end:'14:30'},{start:'16:00',end:'17:00'}]);
+  const label=i=>nextChange(periods[i],null,new Date('2026-12-16T'+periods[i].start+':00+02:00'),periods).label;
+  assert.equal(label(0),'Можливе відключення');
+  assert.equal(label(1),'Перемикання');
+  assert.equal(label(2),'Відключення');
+  assert.equal(label(3),'Можливе відключення');
+  assert.equal(label(4),'Живлення за графіком');
+  const tomorrow={periods:groupDay([],[],[{start:'00:00',end:'01:00'}])};
+  assert.equal(nextChange(periods.at(-1),tomorrow,new Date('2026-12-16T23:40:00+02:00')).label,'Можливе відключення');
+});
+
 test('midnight is a change only when the next day starts in a different state',()=>{
   const now=new Date('2026-12-16T23:40:00+02:00');
   const [on]=groupDay([]);

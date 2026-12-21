@@ -16,11 +16,18 @@ export const countdownScript = String.raw`
     return parts.hour*3600+parts.minute*60+parts.second;
   }
 
-  function nextChange(interval,followingDay,now=new Date()) {
+  function nextChange(interval,followingDay,now=new Date(),periods=[]) {
     const overnight=interval.end==='24:00';
-    const at=overnight ? followingDay?.periods.find(p=>p.state!==interval.state)?.start : interval.end;
+    const next=overnight ? followingDay?.periods.find(p=>p.state!==interval.state)
+      : periods.find(p=>p.start===interval.end);
+    const at=overnight ? next?.start : interval.end;
     if(!at)return null;
-    const label=interval.state==='scheduled_off'?'Увімкнення':'Відключення';
+    const label=next?.state==='possible_off' ? 'Можливе відключення'
+      : next?.state==='switching' ? 'Перемикання'
+      : next?.state==='scheduled_off' ? 'Відключення'
+      : interval.state==='possible_off' ? 'Живлення за графіком'
+      : interval.state==='switching' ? 'Кінець перемикань'
+      : interval.state==='scheduled_off' ? 'Увімкнення' : 'Відключення';
     const target=minute(at);
     const minutes=(overnight?1440:0)+target-Math.floor(kyivSeconds(now)/60);
     // Check the projected Kyiv clock in case the UTC offset changes before the event.
@@ -99,6 +106,7 @@ function renderLanding(preview,operators=liveOperators) {
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
   <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
   <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8.25 8.25 0 1 0-1.1 6.6M20 4.5V10h-5.5"/></symbol>
+  <symbol id="possible" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.6 2.55C12.6 12.2 12 12.6 12 14m0 3h.01"/></symbol>
   <symbol id="lit" viewBox="0 0 24 24"><path d="M13.8 2 4 13.6h7.1L10.2 22 20 10.4h-7.1L13.8 2Z" fill="currentColor"/></symbol>
   <symbol id="unlit" viewBox="0 0 24 24"><path d="m3 3 18 18M7.7 9.2 4 13.6h7.1L10.2 22l5.3-6.3m2.4-2.8 2.1-2.5h-7.1l.9-8.4-3.6 4.3"/></symbol>
   <symbol id="bulb" viewBox="0 0 32 32"><path d="M13 26h6m-5 3h4M12 22c0-3-3.5-4.1-3.5-8.5a7.5 7.5 0 0 1 15 0C23.5 18 20 19 20 22Z"/><path d="M16 1v1.6M4 13H2m28 0h-2M6.5 5.8 5 4.3m20.5 1.5L27 4.3M16 22v-7m-2.5-1.5L16 15l2.5-1.5"/></symbol>
@@ -153,6 +161,7 @@ ${catalogLoading}
           </div>
           <div id="countdown" role="timer"></div>
         </div>
+        <p id="possible-note" hidden>Фіолетовим позначено можливі відключення.</p>
         <p id="switching-note" hidden>Під час перемикань світла може не бути.</p>
         <div id="outages" aria-label="Планові інтервали"></div>
       </div>
@@ -248,13 +257,19 @@ ${catalogLoading}
     }
   }
 
+  const states={
+    scheduled_on:{css:'on',icon:'#lit',statusIcon:'#bulb',label:'Електропостачання за графіком'},
+    scheduled_off:{css:'off',icon:'#unlit',label:'Відключення за графіком'},
+    switching:{css:'switching',icon:'#refresh',label:'Перемикання, світла може не бути',note:'Перемикання'},
+    possible_off:{css:'possible',icon:'#possible',label:'Можливе відключення',note:'Можливе відключення'}
+  };
   function validate(data, future=tomorrow) {
-    if(!(Date.parse(data.expiresAt)>Date.now()) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : ['scheduled_off','scheduled_on','switching'].includes(data.state)))return false;
+    if(!(Date.parse(data.expiresAt)>Date.now()) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : Object.hasOwn(states,data.state)))return false;
     if(!Array.isArray(data.periods) || data.periods.length<1)return false;
     let cursor=0;
     for(const p of data.periods) {
       if(!isValidTime(p.start)||!isValidTime(p.end)||
-        !['scheduled_off','scheduled_on','switching'].includes(p.state))return false;
+        !Object.hasOwn(states,p.state))return false;
       if(minute(p.start)!==cursor || minute(p.end)<=cursor || minute(p.end)>1440)return false;
       cursor=minute(p.end);
     }
@@ -290,7 +305,7 @@ ${catalogLoading}
   }
 
   function renderChange(interval) {
-    const change=nextChange(interval,followingDay);
+    const change=nextChange(interval,followingDay,new Date(),activeSchedule.periods);
     const kind=el('change-kind'),time=el('change-time'),timer=el('countdown');
     time.hidden=timer.hidden=!change;
     if(!change) {
@@ -301,11 +316,7 @@ ${catalogLoading}
       time.textContent=timer.textContent='';
       return;
     }
-    const {at,overnight,left}=change;
-    const next=(overnight?followingDay:activeSchedule).periods.find(p=>p.start===at);
-    const label=next?.state==='switching' ? 'Перемикання'
-      : interval.state==='switching' ? (next?.state==='scheduled_off'?'Відключення':'Кінець перемикань')
-      : change.label;
+    const {at,overnight,left,label}=change;
     const date=overnight ? followingDay.date : activeSchedule.date;
     const when=(overnight?'Завтра':'Сьогодні')+(at.startsWith('11:')?' об ':' о ')+at;
     if(kind.textContent!==label)kind.textContent=label;
@@ -335,16 +346,13 @@ ${catalogLoading}
     }
     return d;
   }
-  function stateClass(state) {
-    return state==='switching'?'switching':state==='scheduled_off'?'off':'on';
-  }
   function drawDial(data) {
     const arcs=el('dial-segments'),dividers=el('dial-dividers'),hours=el('dial-hours');
     arcs.replaceChildren();dividers.replaceChildren();hours.replaceChildren();
     for(const span of data.periods) {
       arcs.append(svgElement('path',{
         d:intervalArc(minute(span.start),minute(span.end)),
-        class:'dial-segment '+stateClass(span.state)
+        class:'dial-segment '+states[span.state].css
       }));
     }
     // Ten-minute ticks, with a wider gap at each full hour.
@@ -409,11 +417,10 @@ ${catalogLoading}
     if(newPeriod) {
       el('outages').querySelector('[aria-current]')?.removeAttribute('aria-current');
       row.setAttribute('aria-current','time');
-      const off=interval.state==='scheduled_off';
-      const switching=interval.state==='switching';
-      el('status-card').className='status '+stateClass(interval.state);
-      el('status-icon').setAttribute('href',switching?'#refresh':off?'#unlit':'#bulb');
-      el('current-state').textContent=switching?'Перемикання, світла може не бути':off?'Планове відключення':'Електропостачання за графіком';
+      const state=states[interval.state];
+      el('status-card').className='status '+state.css;
+      el('status-icon').setAttribute('href',state.statusIcon||state.icon);
+      el('current-state').textContent=state.label;
       if(interval.end==='24:00')loadFollowingDay(activeSchedule,pending);
     }
     if(newMinute || newPeriod)renderChange(interval);
@@ -426,20 +433,22 @@ ${catalogLoading}
 
   function show(data) {
     activeSchedule=data;
+    el('possible-note').hidden=!data.periods.some(p=>p.state==='possible_off');
     el('switching-note').hidden=!data.periods.some(p=>p.state==='switching');
     const list=el('outages');
     list.replaceChildren();
     for(const span of data.periods) {
       const off=span.state==='scheduled_off';
-      const switching=span.state==='switching';
-      const item=makeNode('div','segment '+stateClass(span.state));
+      const state=states[span.state];
+      const item=makeNode('div','segment '+state.css);
       const icon=svgElement('svg',{class:'icon','aria-hidden':'true'});
-      icon.append(svgElement('use',{href:switching?'#refresh':off?'#unlit':'#lit'}));
+      icon.append(svgElement('use',{href:state.icon}));
       const duration=minute(span.end)-minute(span.start);
       const time=makeNode('span',off?'outage-time':'power-time');
       time.append(span.start,makeNode('span','range-dash','–'),span.end);
-      const text=switching?'Перемикання, світла може не бути':off?'Відключення':'Електропостачання';
-      item.append(icon,makeNode('span','sr-only',text),time,makeNode('span','duration',switching?'Перемикання':formatLength(duration)));
+      const detail=makeNode('span','duration',state.note||formatLength(duration));
+      if (state.note) detail.setAttribute('aria-hidden','true');
+      item.append(icon,makeNode('span','sr-only',state.label),time,detail);
       list.append(item);
     }
     drawDial(data);

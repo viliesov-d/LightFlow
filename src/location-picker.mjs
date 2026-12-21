@@ -554,7 +554,9 @@ export const pickerScript = String.raw`
       message(el('overview-info'),status);
       return;
     }
-    message(el('overview-info'),'');
+    const mykolaiv=operator.id==='mykolaiv';
+    message(el('overview-info'),mykolaiv
+      ? 'Тут показано прогнозовані й додаткові відключення. Оберіть підчергу, щоб побачити можливі відключення та перемикання.' : '');
     const suggested = suggestionsFor(place);
     for (const q of [...suggested,...queues.filter(x=>!suggested.includes(x))]) {
       const row = makeNode('button','queue-row'+(suggested.includes(q)?' suggested':''));
@@ -562,7 +564,7 @@ export const pickerScript = String.raw`
       const times = makeNode('span','');
       const outages = data.queues[q];
       if (!Array.isArray(outages)) times.textContent = data.reasons?.[q]==='suspended'?'Дію графіка призупинено':'Графік не підтверджено';
-      else if (!outages.length) times.textContent = 'Без відключень';
+      else if (!outages.length) times.textContent = mykolaiv?'Без планових відключень':'Без відключень';
       else for (const span of outages) times.append(makeNode('span','',span.start+'–'+span.end));
       row.append(makeNode('strong','',q),times);
       row.addEventListener('click',()=>{
