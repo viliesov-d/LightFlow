@@ -54,6 +54,9 @@ export const pickerMarkup = `
       <select id="queue-select"></select>
     </div>
   </div>
+  <a class="address-source" id="address-source" target="_blank" rel="noopener noreferrer" hidden>
+    Пошук за адресою <svg class="icon" aria-hidden="true"><use href="#external"/></svg>
+  </a>
   <button id="address-toggle" type="button" aria-expanded="false" aria-controls="address-fields">
     <svg class="icon" aria-hidden="true"><use href="#search"/></svg>Знайти підчергу
   </button>
@@ -512,6 +515,10 @@ export const pickerScript = String.raw`
     el('all-queues').hidden = !data?.queues;
     el('all-queues').textContent = manual ? 'Місцеві підчерги' : 'Інша підчерга';
     addressToggle.hidden = !!place && !hasStreets;
+    const addressSource=el('address-source');
+    addressSource.hidden=!operator?.addressUrl;
+    if (operator?.addressUrl) addressSource.href=operator.addressUrl;
+    else addressSource.removeAttribute('href');
     streetBox.setValue('');
     selectStreet(null);
     setExpanded(hasStreets && addressRequested);
@@ -523,6 +530,7 @@ export const pickerScript = String.raw`
       else if (manual) info = 'Ручний вибір';
       else if (data?.note) info = data.note;
       else if (suggestions.length) info = 'За попередніми графіками — '+suggestions.join(', ')+'. Лише підказка.';
+      else if (operator.addressUrl) info = operator.name;
       else if (!data) info = 'Підчергу не визначено';
       else if (places.some(p=>p.id!==place.id && p.name===place.name)) info = place.caption;
     }

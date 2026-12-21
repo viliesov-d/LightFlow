@@ -153,6 +153,7 @@ ${catalogLoading}
           </div>
           <div id="countdown" role="timer"></div>
         </div>
+        <p id="switching-note" hidden>Під час перемикань світла може не бути.</p>
         <div id="outages" aria-label="Планові інтервали"></div>
       </div>
     </div>
@@ -210,7 +211,7 @@ ${catalogLoading}
     el('source-link').href=media||telegram ? url : operator.source;
     el('source-name').textContent=telegram ? 'Telegram обленерго'
       : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
-      : backup && operator.id==='dtek-kyiv-region' ? 'Неофіційна копія · outage-data-ua'
+      : backup && ['dtek-kyiv-region','poltava'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
       : operator.name;
   }
 
@@ -248,12 +249,12 @@ ${catalogLoading}
   }
 
   function validate(data, future=tomorrow) {
-    if(!(Date.parse(data.expiresAt)>Date.now()) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : ['scheduled_off','scheduled_on'].includes(data.state)))return false;
+    if(!(Date.parse(data.expiresAt)>Date.now()) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : ['scheduled_off','scheduled_on','switching'].includes(data.state)))return false;
     if(!Array.isArray(data.periods) || data.periods.length<1)return false;
     let cursor=0;
     for(const p of data.periods) {
       if(!isValidTime(p.start)||!isValidTime(p.end)||
-        !['scheduled_off','scheduled_on'].includes(p.state))return false;
+        !['scheduled_off','scheduled_on','switching'].includes(p.state))return false;
       if(minute(p.start)!==cursor || minute(p.end)<=cursor || minute(p.end)>1440)return false;
       cursor=minute(p.end);
     }
@@ -300,7 +301,11 @@ ${catalogLoading}
       time.textContent=timer.textContent='';
       return;
     }
-    const {label,at,overnight,left}=change;
+    const {at,overnight,left}=change;
+    const next=(overnight?followingDay:activeSchedule).periods.find(p=>p.start===at);
+    const label=next?.state==='switching' ? 'Перемикання'
+      : interval.state==='switching' ? (next?.state==='scheduled_off'?'Відключення':'Кінець перемикань')
+      : change.label;
     const date=overnight ? followingDay.date : activeSchedule.date;
     const when=(overnight?'Завтра':'Сьогодні')+(at.startsWith('11:')?' об ':' о ')+at;
     if(kind.textContent!==label)kind.textContent=label;
@@ -330,13 +335,16 @@ ${catalogLoading}
     }
     return d;
   }
+  function stateClass(state) {
+    return state==='switching'?'switching':state==='scheduled_off'?'off':'on';
+  }
   function drawDial(data) {
     const arcs=el('dial-segments'),dividers=el('dial-dividers'),hours=el('dial-hours');
     arcs.replaceChildren();dividers.replaceChildren();hours.replaceChildren();
     for(const span of data.periods) {
       arcs.append(svgElement('path',{
         d:intervalArc(minute(span.start),minute(span.end)),
-        class:'dial-segment '+(span.state==='scheduled_off'?'off':'on')
+        class:'dial-segment '+stateClass(span.state)
       }));
     }
     // Ten-minute ticks, with a wider gap at each full hour.
@@ -402,9 +410,10 @@ ${catalogLoading}
       el('outages').querySelector('[aria-current]')?.removeAttribute('aria-current');
       row.setAttribute('aria-current','time');
       const off=interval.state==='scheduled_off';
-      el('status-card').className='status '+(off?'off':'on');
-      el('status-icon').setAttribute('href',off?'#unlit':'#bulb');
-      el('current-state').textContent=off?'Планове відключення':'Електропостачання за графіком';
+      const switching=interval.state==='switching';
+      el('status-card').className='status '+stateClass(interval.state);
+      el('status-icon').setAttribute('href',switching?'#refresh':off?'#unlit':'#bulb');
+      el('current-state').textContent=switching?'Перемикання, світла може не бути':off?'Планове відключення':'Електропостачання за графіком';
       if(interval.end==='24:00')loadFollowingDay(activeSchedule,pending);
     }
     if(newMinute || newPeriod)renderChange(interval);
@@ -417,17 +426,20 @@ ${catalogLoading}
 
   function show(data) {
     activeSchedule=data;
+    el('switching-note').hidden=!data.periods.some(p=>p.state==='switching');
     const list=el('outages');
     list.replaceChildren();
     for(const span of data.periods) {
       const off=span.state==='scheduled_off';
-      const item=makeNode('div','segment '+(off?'off':'on'));
+      const switching=span.state==='switching';
+      const item=makeNode('div','segment '+stateClass(span.state));
       const icon=svgElement('svg',{class:'icon','aria-hidden':'true'});
-      icon.append(svgElement('use',{href:off?'#unlit':'#lit'}));
+      icon.append(svgElement('use',{href:switching?'#refresh':off?'#unlit':'#lit'}));
       const duration=minute(span.end)-minute(span.start);
       const time=makeNode('span',off?'outage-time':'power-time');
       time.append(span.start,makeNode('span','range-dash','–'),span.end);
-      item.append(icon,makeNode('span','sr-only',off?'Відключення':'Електропостачання'),time,makeNode('span','duration',formatLength(duration)));
+      const text=switching?'Перемикання, світла може не бути':off?'Відключення':'Електропостачання';
+      item.append(icon,makeNode('span','sr-only',text),time,makeNode('span','duration',switching?'Перемикання':formatLength(duration)));
       list.append(item);
     }
     drawDial(data);

@@ -36,7 +36,7 @@ button:active { opacity:.7 }
 .brand { display:flex; align-items:center; gap:8px; font-size:23px; font-weight:690; letter-spacing:-1.05px }
 .mark { width:25px; height:30px; color:var(--light) }
 .picker button, .picker a { font-size:14px; font-weight:500 }
-#address-toggle { grid-row:1; grid-column:2; justify-self:end; color:var(--ink); gap:7px; margin:0; white-space:nowrap }
+#address-toggle,.address-source { grid-row:1; grid-column:2; justify-self:end; color:var(--ink); gap:7px; margin:0; white-space:nowrap }
 #address-toggle .icon { width:17px; color:var(--light) }
 #address-toggle[aria-expanded=true] { color:var(--light) }
 .pick-row,.address-fields {
@@ -92,6 +92,11 @@ input::-webkit-search-cancel-button { display:none }
 .dial-svg { display:block; width:100%; height:100%; overflow:visible }
 .ring-track,.dial-segment { fill:none; stroke-width:29; stroke:var(--shade) }
 .dial-segment.on { stroke:var(--light) }
+.dial-segment.switching { stroke:#76b9ff }
+.status.switching .icon,.segment.switching .icon,.segment.switching .duration,#switching-note { color:#8ac5ff }
+.segment.switching { gap:9px }
+#switching-note { font-size:14px; padding:8px 0 12px }
+.address-source .icon { width:16px; color:var(--light) }
 .dial-divider { stroke:#000; stroke-width:2.2px }
 .dial-divider.major { stroke-width:4.5px }
 .dial-hour { fill:var(--dim); font-size:17px; font-weight:510; text-anchor:middle; dominant-baseline:central }
@@ -173,7 +178,7 @@ footer a { gap:4px }
 @media(min-width:820px) {
   body { padding-inline:clamp(32px,5vw,84px) }
   .picker { grid-template-columns:minmax(max-content,1fr) minmax(320px,408px) auto; padding:30px 0; gap:0 24px; border-bottom:1px solid var(--edge) }
-  #address-toggle { grid-column:3 }
+  #address-toggle,.address-source { grid-column:3 }
   .pick-row { grid-column:2; grid-row:1; margin-top:0 }
   .brand { font-size:27px }
   .mark { width:29px; height:35px }
