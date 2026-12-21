@@ -5,6 +5,7 @@ import { classifySyncError } from './source-text.mjs';
 
 export const CHECKS='checks:operators:v2';
 const ttl={expirationTtl:604800};
+const hasSourceTime=kind=>kind==='outage_data_ua' || kind==='official_relay';
 
 // Preserve the existing Cherkasy key and its top-level 1.1 record for rollback.
 export const dayKey=(id,date)=>id==='cherkasy'
@@ -35,9 +36,8 @@ function normalize(row,previous,operator,date,queue) {
     return unknown(row?.reason??'not_published');
   }
   if (row.operator!==operator.id || !trustedSource(operator,row.sourceUrl)) return unknown('invalid_data');
-  // The independent copy may predate a direct observation or be served
-  // several times. Never roll back a newer table or reset the copy's age.
-  if (row.sourceKind==='outage_data_ua' && previous?.sourceUrl &&
+  // A cached observation cannot replace a newer table or reset its age.
+  if (hasSourceTime(row.sourceKind) && previous?.sourceUrl &&
       Date.parse(previous.checkedAt)>=Date.parse(row.checkedAt)) return previous;
   const source={sourceUrl:row.sourceUrl,sourceKind:row.sourceKind??'official',
     publishedAtLocal:row.publishedAtLocal??null};
@@ -79,7 +79,7 @@ async function saveDay(kv,operator,date,rows,checks,now) {
     changed ||= revised;
     history ||= revised && (record.kind==='schedule' || record.reason==='suspended');
     const revision=(previous?.revision??0)+(revised ? 1 : 0);
-    const checkedAt=record.sourceKind==='outage_data_ua' ? row?.checkedAt : now;
+    const checkedAt=hasSourceTime(record.sourceKind) ? row?.checkedAt : now;
     times[queue]=retained ? previous.checkedAt : checkedAt;
     byQueue[queue]={...record,revision,checkedAt:times[queue]};
     if (!report) {
@@ -128,7 +128,8 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
       let calls=0;
       let rows;
       try {
-        rows=await operator.collect({at,dates,kv,fetcher:(url,opts)=>{
+        const relayUrl=operator.id==='zaporizhzhia' ? env.ZAPORIZHZHIA_RELAY_URL : undefined;
+        rows=await operator.collect({at,dates,kv,relayUrl,fetcher:(url,opts)=>{
           if (++calls>4) throw Error('Source request limit');
           return fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
         }});

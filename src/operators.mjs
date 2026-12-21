@@ -15,9 +15,9 @@ import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
 import { yasnoSource } from './kyiv-backup.mjs';
 import { dtekNetworks, collectDtek, regionBackupSource } from './dtek.mjs';
 import { dtekAddress, cekDirectory, lookupCek } from './dtek-cek-address.mjs';
+import { QUEUES } from './queues.mjs';
 
-export {sources};
-export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+1+'.'+(i%2+1)));
+export {sources, QUEUES};
 
 // A registry entry is evidence for review, never permission to fetch a URL.
 const alternateSources=new Map([
