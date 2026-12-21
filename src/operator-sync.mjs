@@ -1,6 +1,7 @@
 import { groupDay } from './periods.mjs';
 import { kyivClock, tomorrowOf } from './kyiv-clock.mjs';
 import { operators as activeOperators, trustedSource } from './operators.mjs';
+import { classifySyncError } from './source-text.mjs';
 
 export const CHECKS='checks:operators:v2';
 const ttl={expirationTtl:604800};
@@ -8,14 +9,6 @@ const ttl={expirationTtl:604800};
 // Preserve the existing Cherkasy key and its top-level 1.1 record for rollback.
 export const dayKey=(id,date)=>id==='cherkasy'
   ? 'schedule:cherkasy:1.1:'+date : 'schedule:v2:'+id+':'+date;
-
-function classifySyncError(error) {
-  const message = String(error ?? '').toLowerCase();
-  if (/http\s*(?:401|403|429|5\d\d)/.test(message)) return 'source_http_error';
-  if (message.includes('fetch') || message.includes('network') || message.includes('connect')) return 'source_network_error';
-  if (message.includes('no timetable')) return 'source_index_unrecognized';
-  return 'sync_failed';
-}
 
 export function readRecord(stored,check,operator,date,queue) {
   const record=stored?.byQueue?.[queue] ??
@@ -128,8 +121,10 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
   const rounds=Math.max(1,Math.ceil(operators.length/12));
   const slot=Math.floor(at.getTime()/240000)%rounds;
   const due=operators.filter((_,index)=>index%rounds===slot);
-  for (let i=0;i<due.length;i+=3) {
-    await Promise.all(due.slice(i,i+3).map(async operator=>{
+  // Share an iterator so one slow request only holds its own slot.
+  const pending=due.values();
+  async function runSlot() {
+    for (const operator of pending) {
       let calls=0;
       let rows;
       try {
@@ -152,8 +147,9 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
       if (reports[operator.id].some(item=>item.outcome==='source_error' || item.reason)) {
         console.error(JSON.stringify({operator:operator.id,results:reports[operator.id]}));
       }
-    }));
+    }
   }
+  await Promise.all(Array.from({length:Math.min(3,due.length)},runSlot));
   if (due.length) await kv.put(CHECKS,JSON.stringify(checks),ttl);
   return reports;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { operators, QUEUES, trustedSource } from '../src/operators.mjs';
-import { syncOperators } from '../src/operator-sync.mjs';
+import { CHECKS, dayKey, syncOperators } from '../src/operator-sync.mjs';
 import { createWorker } from '../src/worker.mjs';
 import { catalog } from '../web-data/ukraine.mjs';
 
@@ -15,6 +15,61 @@ const article=(heading,lines)=>'<article id="post-123"><h2>'+heading+'</h2><div 
 const rows=QUEUES.map(q=>q+': 10:00 &#8211; 15:00, 20:30 – 24:00');
 const response=(html,when=at)=>new Response(html,{headers:{date:when.toUTCString()}});
 const read=html=>op.collect({dates,at,fetcher:async()=>response(html)});
+
+function storage() {
+  const values=new Map();
+  return {async get(k){return Array.isArray(k)?new Map(k.map(id=>[id,values.get(id)])):values.get(k);},
+    async put(k,v){values.set(k,JSON.parse(v));}};
+}
+
+test('a timed-out download retries once with a fresh 30-second deadline and logs only the category',async t=>{
+  const warn=t.mock.method(console,'warn',()=>{});
+  const timers=t.mock.method(AbortSignal,'timeout',()=>new AbortController().signal);
+  const signals=[];
+  const report=await syncOperators({SCHEDULES:storage()},{at,operators:[op],fetcher:async (url,{signal})=>{
+    signals.push(signal);
+    if (signals.length===1) throw new DOMException('private fetch details','TimeoutError');
+    return response(article(title,rows));
+  }});
+  assert.equal(report[op.id][0].outcome,'verified');
+  assert.deepEqual(timers.mock.calls.map(call=>call.arguments[0]),[30000,30000]);
+  assert.notEqual(signals[0],signals[1]);
+  assert.equal(warn.mock.callCount(),1);
+  assert.deepEqual(JSON.parse(warn.mock.calls[0].arguments[0]),{operator:op.id,retry:true,reason:'source_timeout'});
+});
+
+test('two timeouts while reading the body keep the old check time and report source_timeout',async t=>{
+  t.mock.method(console,'warn',()=>{});
+  t.mock.method(console,'error',()=>{});
+  const env={SCHEDULES:storage()};
+  await syncOperators(env,{at,operators:[op],fetcher:async()=>response(article(title,rows))});
+  const later=new Date(+at+240000);
+  let calls=0;
+  t.mock.method(AbortSignal,'timeout',()=>AbortSignal.abort(new DOMException('Timed out','TimeoutError')));
+  const report=await syncOperators(env,{at:later,operators:[op],fetcher:async()=>{
+    calls++;
+    return response(new ReadableStream({start(controller){
+      controller.error(new DOMException('Interrupted','AbortError'));
+    }}),later);
+  }});
+  assert.equal(calls,2);
+  assert.equal(report[op.id][0].outcome,'retained_previous_until_stale');
+  assert.ok(report[op.id].every(item=>item.reason==='source_timeout'));
+  assert.equal((await env.SCHEDULES.get(CHECKS))[dayKey(op.id,dates[0])].times['1.1'],at.toISOString());
+  const worker=createWorker({now:()=>new Date(+at+21*60000)});
+  const request=new Request('https://test/api/v2/schedule?operator=zaporizhzhia&date='+dates[0]+'&queue=1.1');
+  assert.equal((await (await worker.fetch(request,env)).json()).reason,'stale');
+});
+
+test('a transient network or server failure can recover on the second download',async t=>{
+  t.mock.method(console,'warn',()=>{});
+  for (const failure of [()=>{throw TypeError('fetch failed')},()=>new Response('',{status:503})]) {
+    let calls=0;
+    const result=await op.collect({dates,at,fetcher:async()=>++calls===1 ? failure() : response(article(title,rows))});
+    assert.equal(calls,2);
+    assert.equal(result.filter(row=>row.kind==='schedule').length,12);
+  }
+});
 
 test('one request reads the latest official revision for each day, including yesterday’s late announcement',async()=>{
   let calls=0;
@@ -45,10 +100,7 @@ test('an aggregate forecast does not publish tomorrow and dates roll over in Kyi
 
 test('missing, duplicate and malformed rows never inherit intervals from an older post',async()=>{
   const updated=article(title,['1.1: 22:00 – 24:00','1.2: 25:00 – 26:00',rows[2],rows[2],'2.2: 06:00 – 08:00, 07:00 – 09:00']);
-  const values=new Map();
-  const kv={async get(k){return Array.isArray(k)?new Map(k.map(id=>[id,values.get(id)])):values.get(k);},
-    async put(k,v){values.set(k,JSON.parse(v));}};
-  const env={SCHEDULES:kv};
+  const env={SCHEDULES:storage()};
   const sync=html=>syncOperators(env,{at,operators:[op],fetcher:async()=>response(html)});
   const worker=createWorker({now:()=>at});
   const view=async q=>(await worker.fetch(new Request('https://test/api/v2/schedule?operator=zaporizhzhia&date='+dates[0]+'&queue='+q),env)).json();
@@ -63,10 +115,13 @@ test('missing, duplicate and malformed rows never inherit intervals from an olde
   }
 });
 
-test('unavailable, stale or unrelated pages cannot refresh the schedule',async()=>{
-  await assert.rejects(read('<html>error</html>'));
-  await assert.rejects(op.collect({dates,at,fetcher:async()=>response(article(title,rows),new Date(+at-3600000))}));
-  await assert.rejects(op.collect({dates,at,fetcher:async()=>new Response('',{status:503})}));
+test('permanent errors, rate limits, stale and unrelated pages fail without retrying',async()=>{
+  for (const page of [response('<html>error</html>'),response(article(title,rows),new Date(+at-3600000)),
+    new Response('',{status:403}),new Response('',{status:429}),new Response('',{status:503,headers:{'Retry-After':'120'}})]) {
+    let calls=0;
+    await assert.rejects(op.collect({dates,at,fetcher:async()=>{calls++;return page;}}));
+    assert.equal(calls,1);
+  }
 });
 
 test('the configured KATOTTG prefix covers only Zaporizhzhia district',()=>{
