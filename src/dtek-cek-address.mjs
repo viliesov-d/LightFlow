@@ -13,10 +13,11 @@ export const cekDirectory=directory(index.cek,index.asOf,false);
 
 export function dtekAddress(network) {
   const data=network.id==='dtek-dnipro' ? index : regions;
+  const asOf=data.asOfByOperator?.[network.id]??data.asOf;
   const cities=data===index ? index.dtek : data[network.id];
   return {
-    directory:directory(cities,data.asOf,true),
-    addressLookup:(request,id,date,fetcher,kv)=>lookupDtek(network,cities,data.asOf,request,id,fetcher,kv)
+    directory:directory(cities,asOf,true),
+    addressLookup:(request,id,date,fetcher,kv)=>lookupDtek(network,cities,asOf,request,id,fetcher,kv)
   };
 }
 
@@ -99,8 +100,8 @@ async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
   // Keep the exact spelling used by the form for the house request.
   function streets(menu) {
     const regional=['dtek-kyiv-region','dtek-odesa'].includes(network.id);
-    const name=regional && city.match(/^(?:с-ще|смт\.?) (.+)$/)?.[1];
-    const labels=name ? ['с-ще '+name,'смт '+name,'смт. '+name] : [city];
+    const name=regional && city.match(/^(?:с-ще|смт\.?|сел) (.+)$/)?.[1];
+    const labels=name ? ['с-ще '+name,'смт '+name,'смт. '+name,'сел '+name] : [city];
     const byStreet=new Map();
     for (const place of labels) {
       const names=menu?.[place];

@@ -22,7 +22,7 @@ export function matchCities(source,region) {
     const current=key(types[type]+' '+name);
     let label=labels.get(current);
     if (type==='X' && ['UA32','UA51'].includes(region) && !labels.has(current)) {
-      const legacy=['смт ','смт. '].map(prefix=>key(prefix+name)).filter(k=>labels.has(k));
+      const legacy=['смт ','смт. ','сел '].map(prefix=>key(prefix+name)).filter(k=>labels.has(k));
       if (legacy.length===1) label=labels.get(legacy[0]);
     }
     if (label) ids.set(label,ids.has(label)?null:id);
