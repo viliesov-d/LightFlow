@@ -130,7 +130,7 @@ ${catalogLoading}
     ${pickerMarkup}
   </header>
   ${noCoverage}
-  <section id="schedule" aria-label="Графік електропостачання">
+  <section id="schedule" tabindex="-1" aria-label="Графік електропостачання">
     <div class="day-nav" role="group" aria-label="День">
       <button id="today" type="button" aria-pressed="true">Сьогодні</button>
       <button id="tomorrow" type="button" aria-pressed="false">Завтра</button>

@@ -301,7 +301,7 @@ export const pickerScript = String.raw`
   function networks(item) {
     if (!item) return [];
     return providers.filter(op=>op.placeIds ? op.placeIds.includes(item.id)
-      : op.regions.includes(item.region) && (!op.directory?.localOnly || !!op.directory.places[item.id]));
+      : op.regions.some(code=>item.id.startsWith(code)) && (!op.directory?.localOnly || !!op.directory.places[item.id]));
   }
   function resolveOperator(item,preferred) {
     const matches=networks(item);
@@ -575,10 +575,10 @@ export const pickerScript = String.raw`
       }
       row.append(makeNode('strong','',q),times);
       row.addEventListener('click',()=>{
-        queueSelect.value = q;
-        queueSelect.dispatchEvent(new Event('change'));
-        queueSelect.focus({preventScroll:true});
-        el('schedule').scrollIntoView({block:'nearest'});
+        chooseQueue(q);
+        const schedule=el('schedule');
+        schedule.focus({preventScroll:true});
+        schedule.scrollIntoView({block:'nearest'});
       });
       rows.append(row);
     }
@@ -637,13 +637,14 @@ export const pickerScript = String.raw`
     resetDisplay();
     load();
   }
-  queueSelect.addEventListener('change',()=>{
-    if (street && addressQueue!==queueSelect.value) {
+  function chooseQueue(queue) {
+    if (street && addressQueue!==queue) {
       streetBox.setValue('');
       selectStreet(null);
     }
-    changeQueue(queueSelect.value);
-  });
+    changeQueue(queue);
+  }
+  queueSelect.addEventListener('change',()=>chooseQueue(queueSelect.value));
 
   function showPicker(changing) {
     if (national) {

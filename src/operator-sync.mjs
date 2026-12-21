@@ -114,7 +114,7 @@ async function saveDay(kv,operator,date,rows,checks,now) {
   return report;
 }
 
-// 11 adapters × 4 external requests leaves six spare on Workers Free.
+// 12 adapters × 4 external requests leaves two spare on Workers Free.
 // Larger sets rotate across four-minute slots, with three collectors in flight.
 export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=activeOperators}={}) {
   const kv=env?.SCHEDULES;
@@ -125,7 +125,7 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
   const prior=await kv.get(CHECKS,'json');
   const checks=Object.fromEntries(Object.entries(prior??{}).filter(([key])=>keys.has(key)));
   const reports={};
-  const rounds=Math.max(1,Math.ceil(operators.length/11));
+  const rounds=Math.max(1,Math.ceil(operators.length/12));
   const slot=Math.floor(at.getTime()/240000)%rounds;
   const due=operators.filter((_,index)=>index%rounds===slot);
   for (let i=0;i<due.length;i+=3) {

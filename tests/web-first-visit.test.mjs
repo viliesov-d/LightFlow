@@ -67,6 +67,26 @@ test('the page starts with both screens hidden and an empty schedule until a loc
   }
 });
 
+test('choosing an overview row focuses the schedule and leaves the native selector alone',async()=>{
+  const overview={operator:'cherkasy',date:'2026-12-19',queues:{'2.1':[],'5.1':[]}};
+  const {element,calls,stored}=await open({place:idOf('Леськи'),overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  const focused=[];
+  const select=element('queue-select');
+  select.focus=()=>focused.push('select');
+  element('schedule').focus=()=>focused.push('schedule');
+  element('schedule').scrollIntoView=()=>{};
+  element('queue-rows').children[1].click();
+  assert.deepEqual(focused,['schedule']);
+  assert.match(html,/<section id="schedule" tabindex="-1"/);
+  assert.equal(select.value,'5.1');
+  assert.equal(stored.get('lightflow.queue'),'5.1');
+  assert.match(calls.at(-1),/queue=5\.1&/);
+  select.value='2.1';
+  select.change();
+  assert.match(calls.at(-1),/queue=2\.1&/);
+});
+
 test('a saved settlement restores its local queues and does not silently pick the first',async()=>{
   const place=idOf('Леськи');
   const site=await open({place});
@@ -132,6 +152,19 @@ test('Kirovohrad comparison shows unconfirmed hours even without any confirmed o
   assert.equal(times[0].children[0].textContent,'19:00–20:00 · немає даних');
   assert.equal(times[1].children[0].className,'unconfirmed');
   assert.equal(times[1].children[1].textContent,'20:00–22:00');
+});
+
+test('Zaporizhzhia schedules cover the district, excluding a namesake elsewhere in the region',async()=>{
+  for (const place of ['UA23060070010069526','UA23060010010065997']) {
+    const site=await open({place});
+    assert.equal(site.element('source-name').textContent,'Запоріжжяобленерго');
+    assert.equal(site.element('queue-select').children.length,13);
+    assert.equal(site.element('address-source').href,'https://www.zoe.com.ua/outage/');
+    assert.match(site.calls.at(-1),/operator=zaporizhzhia&queue=all/);
+  }
+  const other=await open({place:'UA23080170060039287',queue:'1.1',operator:'zaporizhzhia'});
+  assert.equal(other.element('no-coverage').hidden,false);
+  assert.deepEqual(other.calls,[catalogURL]);
 });
 
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
