@@ -144,6 +144,33 @@ test('a damaged new revision or forged source cannot inherit a healthy day or re
     assert.equal((await get(url('south'),later(4))).data.state,'scheduled_on');
   }
 });
+test('one slow source leaves two slots for all remaining operators',async()=>{
+  const env={SCHEDULES:new Store()};
+  const slow=Promise.withResolvers();
+  let active=0,peak=0;
+  const started=[];
+  const list=Array.from({length:12},(_,i)=>{
+    const op=fixture('slow-'+i,'10:00','2.3');
+    const collect=op.collect;
+    return {...op,async collect(options){
+      started.push(i);
+      peak=Math.max(peak,++active);
+      if (i===0) await slow.promise;
+      const rows=await collect(options);
+      active--;
+      return rows;
+    }};
+  });
+  const sync=syncOperators(env,{at:time,operators:list});
+  await new Promise(resolve=>setImmediate(resolve));
+  const beforeRelease=started.slice();
+  slow.resolve();
+  await sync;
+  assert.deepEqual(beforeRelease,list.map((_,i)=>i));
+  assert.equal(peak,3);
+  assert.equal(started.length,12);
+});
+
 test('daily sync models bounded requests, KV writes and freshness without live traffic',async()=>{
   const {simulate}=await import('../scripts/simulate-operators.mjs');
   const pair=await simulate(2);

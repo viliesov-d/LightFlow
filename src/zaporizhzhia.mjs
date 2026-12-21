@@ -1,14 +1,34 @@
 import { htmlToText, parseQueueIntervals, targetDateFromTitle } from './cherkasy.mjs';
-import { readText } from './source-text.mjs';
+import { classifySyncError, readText } from './source-text.mjs';
 
 export const zaporizhzhiaSource='https://www.zoe.com.ua/outage/';
+
+async function downloadPage(fetcher) {
+  for (let attempt=1;;attempt++) {
+    const signal=AbortSignal.timeout(30_000);
+    let response;
+    try {
+      response=await fetcher(zaporizhzhiaSource,{signal});
+      const html=await readText(response);
+      return {html,served:Date.parse(response.headers.get('date'))};
+    } catch (cause) {
+      // A timed-out stream can reject with AbortError instead of TimeoutError.
+      const error=signal.aborted ? new DOMException('Source timed out','TimeoutError') : cause;
+      const reason=classifySyncError(error);
+      const transient=!response || response.status===408 || response.status>=500 ||
+        reason==='source_timeout' || reason==='source_network_error';
+      if (attempt===2 || !transient || response?.headers.has('retry-after')) throw error;
+      if (response?.body && !response.body.locked) await response.body.cancel();
+      console.warn(JSON.stringify({operator:'zaporizhzhia',retry:true,reason}));
+      await new Promise(resolve=>setTimeout(resolve,400));
+    }
+  }
+}
 
 // The first article for each day is the latest revision. Its clock alone
 // cannot order updates, since the first schedule can appear the day before.
 export async function collectZaporizhzhia({dates,queues,fetcher,at=new Date()}) {
-  const response=await fetcher(zaporizhzhiaSource);
-  const html=await readText(response);
-  const served=Date.parse(response.headers.get('date'));
+  const {html,served}=await downloadPage(fetcher);
   if (!Number.isFinite(served) || Math.abs(+at-served)>300000) throw Error('Stale schedule page');
   const latest=new Map();
   let recognized=false;
