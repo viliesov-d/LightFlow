@@ -301,7 +301,7 @@ export const pickerScript = String.raw`
   function networks(item) {
     if (!item) return [];
     return providers.filter(op=>op.placeIds ? op.placeIds.includes(item.id)
-      : op.regions.includes(item.region) && (!op.directory?.localOnly || !!op.directory.places[item.id]));
+      : op.regions.some(code=>item.id.startsWith(code)) && (!op.directory?.localOnly || !!op.directory.places[item.id]));
   }
   function resolveOperator(item,preferred) {
     const matches=networks(item);

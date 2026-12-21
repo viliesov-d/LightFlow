@@ -154,6 +154,19 @@ test('Kirovohrad comparison shows unconfirmed hours even without any confirmed o
   assert.equal(times[1].children[1].textContent,'20:00–22:00');
 });
 
+test('Zaporizhzhia schedules cover the district, excluding a namesake elsewhere in the region',async()=>{
+  for (const place of ['UA23060070010069526','UA23060010010065997']) {
+    const site=await open({place});
+    assert.equal(site.element('source-name').textContent,'Запоріжжяобленерго');
+    assert.equal(site.element('queue-select').children.length,13);
+    assert.equal(site.element('address-source').href,'https://www.zoe.com.ua/outage/');
+    assert.match(site.calls.at(-1),/operator=zaporizhzhia&queue=all/);
+  }
+  const other=await open({place:'UA23080170060039287',queue:'1.1',operator:'zaporizhzhia'});
+  assert.equal(other.element('no-coverage').hidden,false);
+  assert.deepEqual(other.calls,[catalogURL]);
+});
+
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
   const site=await open({preview:true,place:'UA07080170010083384',queue:'1.1'});
   assert.equal(site.element('place-name').textContent,'Луцьк');

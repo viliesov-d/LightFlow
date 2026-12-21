@@ -83,13 +83,13 @@
       "id": "zaporizhzhia",
       "name": "Запоріжжяобленерго",
       "regions": ["UA23"],
-      "territory": "Запорізька область",
-      "url": "https://www.zoe.com.ua/графіки-погодинних-стабілізаційних/",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "territory": "Запоріжжя та Запорізький район",
+      "url": "https://www.zoe.com.ua/outage/",
+      "schedule": "daily",
+      "addresses": "list",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "dtek-kyiv",
