@@ -563,9 +563,16 @@ export const pickerScript = String.raw`
       row.type = 'button';
       const times = makeNode('span','');
       const outages = data.queues[q];
+      const gaps = data.unconfirmed?.[q] ?? [];
       if (!Array.isArray(outages)) times.textContent = data.reasons?.[q]==='suspended'?'Дію графіка призупинено':'Графік не підтверджено';
-      else if (!outages.length) times.textContent = mykolaiv?'Без планових відключень':'Без відключень';
-      else for (const span of outages) times.append(makeNode('span','',span.start+'–'+span.end));
+      else if (!outages.length && !gaps.length) times.textContent = mykolaiv?'Без планових відключень':'Без відключень';
+      else {
+        const spans = gaps.length ? [...outages,...gaps].sort((a,b)=>minute(a.start)-minute(b.start)) : outages;
+        for (const span of spans) {
+          const gap = gaps.includes(span);
+          times.append(makeNode('span',gap?'unconfirmed':'',span.start+'–'+span.end+(gap?' · немає даних':'')));
+        }
+      }
       row.append(makeNode('strong','',q),times);
       row.addEventListener('click',()=>{
         queueSelect.value = q;

@@ -27,12 +27,15 @@ export async function openForm(fetcher=fetch) {
 
 const halfHour=i=>String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00');
 
-// The operator displays code 10 as its paired half-hour's state. If both
-// halves are transitional or a cell is unavailable, no exact interval is known.
+// A single 10 inherits the other half-hour. Two tens leave only this hour unknown.
 export function decodeDay(times) {
-  const outages=[];
+  const outages=[],unconfirmed=[];
   for (let i=0;i<48;i+=2) {
     let a=times?.[halfHour(i)],b=times?.[halfHour(i+1)];
+    if (a==='10' && b==='10') {
+      unconfirmed.push({start:halfHour(i),end:halfHour(i+2)});
+      continue;
+    }
     if (a==='10') a=b;
     if (b==='10') b=a;
     for (const [offset,value] of [a,b].entries()) {
@@ -43,7 +46,7 @@ export function decodeDay(times) {
       else outages.push({start,end});
     }
   }
-  return outages;
+  return {outages,unconfirmed};
 }
 
 export async function collectKirovohrad({at,dates,fetcher}) {
@@ -58,7 +61,7 @@ export async function collectKirovohrad({at,dates,fetcher}) {
   }
   return groups.map(queue=>{
     const row={operator:'kirovohrad',queue,date,sourceUrl:source,sourceKind:'official_form'};
-    try { return {...row,kind:'schedule',outages:decodeDay(data[queue]?.times)}; }
+    try { return {...row,kind:'schedule',...decodeDay(data[queue]?.times)}; }
     catch { return {...row,kind:'unknown'}; }
   });
 }

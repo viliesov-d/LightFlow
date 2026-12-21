@@ -48,6 +48,17 @@ test('a possible outage never makes the countdown promise disconnection or resto
   assert.equal(nextChange(periods.at(-1),tomorrow,new Date('2026-12-16T23:40:00+02:00')).label,'Можливе відключення');
 });
 
+test('countdown labels a gap between two outages without promising a power change',()=>{
+  const gap=[{start:'19:00',end:'20:00'}];
+  const periods=groupDay([{start:'16:00',end:'19:00'},{start:'20:00',end:'22:00'}],[],[],gap);
+  const at=new Date('2026-12-21T18:30:00+02:00');
+  assert.equal(nextChange(periods[1],null,at,periods).label,'Немає даних');
+  assert.equal(nextChange(periods[2],null,at,periods).label,'Відключення за графіком');
+  const noOutages=groupDay([],[],[],gap);
+  assert.equal(nextChange(noOutages[1],null,at,noOutages).label,'Живлення за графіком');
+  assert.throws(()=>groupDay(gap,[],[],gap));
+});
+
 test('midnight is a change only when the next day starts in a different state',()=>{
   const now=new Date('2026-12-16T23:40:00+02:00');
   const [on]=groupDay([]);

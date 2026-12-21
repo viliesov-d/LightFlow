@@ -54,10 +54,11 @@ function normalize(row,previous,operator,date,queue) {
   if (row.kind==='unknown') return {...unknown('new_revision_not_verified'),...source};
   if (row.kind!=='schedule') return unknown('invalid_data');
   try {
-    groupDay(row.outages,row.switching,row.possible);
+    groupDay(row.outages,row.switching,row.possible,row.unconfirmed);
     return {...base,...source,kind:'schedule',timezone:'Europe/Kyiv',
       ...(row.switching?.length ? {switching:row.switching.map(({start,end})=>({start,end}))} : {}),
       ...(row.possible?.length ? {possible:row.possible.map(({start,end})=>({start,end}))} : {}),
+      ...(row.unconfirmed?.length ? {unconfirmed:row.unconfirmed.map(({start,end})=>({start,end}))} : {}),
       outages:row.outages.map(({start,end})=>({start,end}))};
   } catch { return unknown('invalid_data'); }
 }
@@ -66,7 +67,8 @@ function sameContent(a,b) {
   return a && a.kind===b.kind && a.reason===b.reason && a.sourceUrl===b.sourceUrl &&
     a.sourceKind===b.sourceKind && a.publishedAtLocal===b.publishedAtLocal &&
     JSON.stringify(a.outages)===JSON.stringify(b.outages) && JSON.stringify(a.switching)===JSON.stringify(b.switching) &&
-    JSON.stringify(a.possible)===JSON.stringify(b.possible);
+    JSON.stringify(a.possible)===JSON.stringify(b.possible) &&
+    JSON.stringify(a.unconfirmed)===JSON.stringify(b.unconfirmed);
 }
 
 async function saveDay(kv,operator,date,rows,checks,now) {

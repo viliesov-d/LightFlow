@@ -44,7 +44,7 @@ export function viewSchedule(record, date, at = new Date(), queue = QUEUE, regio
   const outages = record.outages;
   let periods;
   try {
-    periods = groupDay(outages,record.switching,record.possible);
+    periods = groupDay(outages,record.switching,record.possible,record.unconfirmed);
   } catch {
     return {...base, reason: 'invalid_data'};
   }
@@ -190,9 +190,15 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           const queues=Object.fromEntries(views.map(v=>[v.queue,v.outages]));
           if (!web) return jsonResponse({date,queues});
           const reasons=Object.fromEntries(views.map(v=>[v.queue,v.reason]));
+          const unconfirmed={};
+          for (const view of views) {
+            const gaps=view.periods?.filter(p=>p.state==='unconfirmed');
+            if (gaps?.length) unconfirmed[view.queue]=gaps.map(({start,end})=>({start,end}));
+          }
           const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
           const backup=views.find(v=>v.kind==='schedule' && ['yasno','outage_data_ua'].includes(v.sourceKind));
-          return jsonResponse({...identity,queues,reasons,expiresAt,...(backup?{sourceUrl:backup.sourceUrl}:{})});
+          return jsonResponse({...identity,queues,reasons,expiresAt,
+            ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{})});
         }
         const view=scheduleFor(queue);
         if (!web) {
