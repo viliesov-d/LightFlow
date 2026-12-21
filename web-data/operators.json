@@ -134,10 +134,10 @@
       "territory": "Львівська область",
       "url": "https://poweron.loe.lviv.ua/",
       "schedule": "interactive",
-      "addresses": "unknown",
+      "addresses": "lookup",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "mykolaiv",
