@@ -27,19 +27,23 @@ function decode(day) {
 
 export async function kyivBackup({fetcher,dates},queues) {
   const data=JSON.parse(await readText(await fetcher(url),512*1024));
-  const rows=[];
+  const rows=new Map();
   for (const queue of queues) {
     for (const key of ['today','tomorrow']) {
       const day=data?.[queue]?.[key];
       if (!/^\d{4}-\d\d-\d\dT00:00:00[+]0[23]:00$/.test(day?.date)) continue;
-      const {date,minutes}=kyivClock(new Date(day.date));
+      const instant=new Date(day.date);
+      if (!Number.isFinite(instant.getTime())) continue;
+      const {date,minutes}=kyivClock(instant);
+      if (date!==day.date.slice(0,10)) continue;
       if (minutes!==0 || !dates.includes(date)) continue;
       const outages=decode(day);
-      if (outages) rows.push({operator:'dtek-kyiv',date,queue,outages,kind:'schedule',
+      const id=date+':'+queue;
+      if (outages) rows.set(id,rows.has(id) ? null : {operator:'dtek-kyiv',date,queue,outages,kind:'schedule',
         sourceKind:'yasno',sourceUrl:yasnoSource});
     }
   }
-  return rows;
+  return [...rows.values()].filter(Boolean);
 }
 
 // Use the public Kyiv address form only on an explicit submission. The

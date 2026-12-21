@@ -1,6 +1,6 @@
 import index from '../web-data/dnipro.json' with {type:'json'};
 import regions from '../web-data/dtek.json' with {type:'json'};
-import { dtekMenu } from './dtek.mjs';
+import { dtekMenu, refreshMenu } from './dtek.mjs';
 import { cekAddresses } from './dnipro.mjs';
 import { readText } from './source-text.mjs';
 import { reply, missing, unavailable, invalid, label, options } from './address-response.mjs';
@@ -13,10 +13,11 @@ export const cekDirectory=directory(index.cek,index.asOf,false);
 
 export function dtekAddress(network) {
   const data=network.id==='dtek-dnipro' ? index : regions;
+  const asOf=data.asOfByOperator?.[network.id]??data.asOf;
   const cities=data===index ? index.dtek : data[network.id];
   return {
-    directory:directory(cities,data.asOf,true),
-    addressLookup:(request,id,date,fetcher,kv)=>lookupDtek(network,cities,data.asOf,request,id,fetcher,kv)
+    directory:directory(cities,asOf,true),
+    addressLookup:(request,id,date,fetcher,kv)=>lookupDtek(network,cities,asOf,request,id,fetcher,kv)
   };
 }
 
@@ -95,13 +96,29 @@ async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
   }
   if (typeof id!=='string' || !Object.hasOwn(cities,id)) return missing();
   const city=cities[id];
+  // Only expand a settlement already matched to a unique regional ID.
+  // Keep the exact spelling used by the form for the house request.
+  function streets(menu) {
+    const regional=['dtek-kyiv-region','dtek-odesa'].includes(network.id);
+    const name=regional && city.match(/^(?:с-ще|смт\.?|сел) (.+)$/)?.[1];
+    const labels=name ? ['с-ще '+name,'смт '+name,'смт. '+name,'сел '+name] : [city];
+    const byStreet=new Map();
+    for (const place of labels) {
+      const names=menu?.[place];
+      if (!Array.isArray(names)) continue;
+      for (const street of names) {
+        if (label(street) && !byStreet.has(street)) byStreet.set(street,place);
+      }
+    }
+    return byStreet;
+  }
   const streetList=names=>reply({id,operator:network.id,asOf,
-    streets:Object.fromEntries(names.map(s=>[s,s]))});
+    streets:Object.fromEntries([...names.keys()].map(s=>[s,s]))});
   if (!post && kv) {
     try {
       const cached=await kv.get(network.menuKey,'json');
-      const names=cached?.[city]?.filter(label);
-      if (names?.length) return streetList(names);
+      const names=streets(cached);
+      if (names.size) return streetList(names);
     } catch { /* The live form is still available when the cache is down. */ }
   }
 
@@ -111,11 +128,13 @@ async function lookupDtek(network,cities,asOf,request,id,fetcher,kv) {
     try {
       const page=await fetcher(network.source,options());
       const html=await readText(page);
-      const names=dtekMenu(html,network)[city]?.filter(label);
-      if (!names?.length) return missing();
+      const menu=dtekMenu(html,network);
+      const names=streets(menu);
+      if (!names.size) return missing();
+      if (!post && network.id==='dtek-kyiv-region') await refreshMenu(kv,network,()=>menu);
       if (!post) return streetList(names);
-      if (!names.includes(streetId)) return missing();
-      const houses=await streetHouses(network,page,html,city,streetId,fetcher);
+      if (!names.has(streetId)) return missing();
+      const houses=await streetHouses(network,page,html,names.get(streetId),streetId,fetcher);
       return houses.length ? reply({houses}) : missing();
     } catch (error) {
       if (/HTTP [34]|TimeoutError/.test(String(error)) || attempt) return unavailable();

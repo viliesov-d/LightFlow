@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { operators, QUEUES, trustedSource } from '../src/operators.mjs';
 import { createWorker } from '../src/worker.mjs';
+import { syncOperators } from '../src/operator-sync.mjs';
 import { catalog } from '../web-data/ukraine.mjs';
 
 const at=new Date('2026-12-20T12:00:00Z');
@@ -138,6 +139,97 @@ test('only Kyiv city can fall back to complete dated YASNO schedules after an un
   assert.ok(!trustedSource(active('dtek-kyiv-region'),rows[0].sourceUrl));
   await assert.rejects(active('dtek-kyiv-region').collect({fetcher,dates}));
 });
+const region=active('dtek-kyiv-region');
+const copyUrl='https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json';
+function regionalCopy() {
+  const stamp='2026-12-20T11:55:00.000Z';
+  const day=Object.fromEntries(QUEUES.map(q=>['GPV'+q,{...hours,1:'second'}]));
+  return {
+    regionId:'kyiv-region',regionAffiliation:'Київська обл.',meta:{schemaVersion:'1.0.0'},
+    lastUpdateStatus:{ok:true,status:'parsed',code:200,at:stamp},lastUpdated:stamp,
+    fact:{today:1797717600,data:{1797717600:day}},attention:null
+  };
+}
+const fallbackFetch=copy=>async url=>{
+  if (url===region.source) return new Response(null,{status:403});
+  assert.equal(url,copyUrl);
+  return Response.json(copy);
+};
+
+test('Kyiv region refuses stale, unsuccessful, unrelated, incomplete or emergency copies',async()=>{
+  for (const change of [
+    c=>c.regionId='kyiv',
+    c=>c.lastUpdateStatus.ok=false,
+    c=>c.lastUpdated='2026-12-20T11:35:00.000Z',
+    c=>c.lastUpdateStatus.at='2026-12-20T12:05:00.000Z',
+    c=>c.fact.today=1797804000,
+    c=>delete c.fact.data[1797717600]['GPV6.2'],
+    c=>c.fact.data[1797717600]['GPV4.2'][24]='maybe',
+    c=>c.attention={text:'Екстрені відключення'}
+  ]) {
+    const copy=regionalCopy();
+    change(copy);
+    await assert.rejects(region.collect({at,dates,fetcher:fallbackFetch(copy)}),/HTTP 403/);
+  }
+  const calls=[];
+  const rows=await region.collect({at,dates,fetcher:async url=>{
+    calls.push(url);
+    return new Response('DisconSchedule.showTableFact = false;');
+  }});
+  assert.deepEqual(calls,[region.source]);
+  assert.ok(rows.length && rows.every(row=>row.kind==='unknown'));
+});
+
+test('Kyiv region preserves the observation time across KV refreshes and returns to DTEK',async()=>{
+  const store=new Map();
+  const get=key=>JSON.parse(store.get(key)??'null');
+  const env={SCHEDULES:{
+    get:async key=>Array.isArray(key)?new Map(key.map(k=>[k,get(k)])):get(key),
+    put:async (key,value)=>store.set(key,value)
+  }};
+  let now=at;
+  const operators=[region];
+  const worker=createWorker({operators,now:()=>now});
+  const schedule=async queue=>{
+    const request=new Request('https://lightflow.test/api/v2/schedule?operator='+region.id+'&date='+dates[0]+'&queue='+queue);
+    return (await worker.fetch(request,env)).json();
+  };
+  const copy=regionalCopy();
+  const sync=fetcher=>syncOperators(env,{at:now,operators,fetcher});
+  await sync(fallbackFetch(copy));
+  const first=await schedule('1.1');
+  assert.equal(first.sourceKind,'outage_data_ua');
+  assert.equal(first.checkedAt,copy.lastUpdated);
+  assert.deepEqual(first.outages,[{start:'00:30',end:'01:00'}]);
+  assert.equal((await schedule('all')).sourceUrl,first.sourceUrl);
+  assert.ok(trustedSource(region,first.sourceUrl));
+  assert.ok(!trustedSource(region,first.sourceUrl+'?other') && !trustedSource(active('dtek-kyiv'),first.sourceUrl));
+  now=new Date('2026-12-20T12:12:00Z');
+  await sync(fallbackFetch(copy));
+  assert.equal((await schedule('1.1')).expiresAt,'2026-12-20T12:15:00.000Z');
+  now=new Date('2026-12-20T12:16:00Z');
+  assert.equal((await schedule('1.1')).reason,'stale');
+  await sync(async()=>new Response(html({1797717600:{'GPV1.1':hours}})));
+  assert.equal((await schedule('1.1')).sourceUrl,region.source);
+  copy.lastUpdated=copy.lastUpdateStatus.at='2026-12-20T12:14:00.000Z';
+  await sync(fallbackFetch(copy));
+  assert.deepEqual((await schedule('1.1')).outages,[]);
+});
+
+test('a Kyiv region form can supply the shared street list without a daily table',async()=>{
+  const cache=new Map();
+  const env={SCHEDULES:{get:async key=>cache.get(key),put:async (key,value,opts)=>cache.set(key,{value,opts})}};
+  const street='вул. Приклад';
+  const page='DisconSchedule.streets = '+JSON.stringify({'м. Бровари':[street]})+';';
+  const worker=createWorker({operators:[region],now:()=>at,fetcher:async()=>new Response(page)});
+  const url='https://lightflow.test/ukraine/addresses/UA32060050010081797?operator=dtek-kyiv-region';
+  const response=await worker.fetch(new Request(url),env);
+  assert.equal(response.status,200);
+  const saved=cache.get('address-menu:dtek-kyiv-region:v1');
+  assert.equal(saved.opts.expirationTtl,604800);
+  assert.deepEqual(JSON.parse(saved.value),{'м. Бровари':[street]});
+});
+
 test('an explicit Kyiv address submission resolves exact matches only',async()=>{
   const path='https://lightflow.test/ukraine/addresses/yasno-kyiv';
   const query=async (id,ambiguous=false)=>{

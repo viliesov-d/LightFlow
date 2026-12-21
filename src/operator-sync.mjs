@@ -42,6 +42,10 @@ function normalize(row,previous,operator,date,queue) {
     return unknown(row?.reason??'not_published');
   }
   if (row.operator!==operator.id || !trustedSource(operator,row.sourceUrl)) return unknown('invalid_data');
+  // The independent copy may predate a direct observation or be served
+  // several times. Never roll back a newer table or reset the copy's age.
+  if (row.sourceKind==='outage_data_ua' && previous?.sourceUrl &&
+      Date.parse(previous.checkedAt)>=Date.parse(row.checkedAt)) return previous;
   const source={sourceUrl:row.sourceUrl,sourceKind:row.sourceKind??'official',
     publishedAtLocal:row.publishedAtLocal??null};
   if (row.reason==='article_unavailable' && previous?.sourceUrl===row.sourceUrl &&
@@ -77,11 +81,13 @@ async function saveDay(kv,operator,date,rows,checks,now) {
     changed ||= revised;
     history ||= revised && (record.kind==='schedule' || record.reason==='suspended');
     const revision=(previous?.revision??0)+(revised ? 1 : 0);
-    times[queue]=retained ? previous.checkedAt : now;
+    const checkedAt=record.sourceKind==='outage_data_ua' ? row?.checkedAt : now;
+    times[queue]=retained ? previous.checkedAt : checkedAt;
     byQueue[queue]={...record,revision,checkedAt:times[queue]};
     if (!report) {
       const verified=record.kind==='schedule'||record.reason==='suspended';
       const outcome=retained ? 'retained_previous_until_stale'
+        : verified && record.sourceKind==='outage_data_ua' ? 'verified_copy'
         : verified ? (record.sourceKind==='official_telegram'?'verified_telegram':'verified')
         : record.reason==='not_published' ? 'not_found' : 'source_error';
       report={date,outcome,...(verified?{revision}:{}),...(row?.error?{reason:classifySyncError(row.error)}:{})};

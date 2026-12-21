@@ -205,10 +205,13 @@ ${catalogLoading}
     if (!operator) return;
     const known=typeof url==='string' && operator.links.some(prefix=>url.startsWith(prefix));
     const telegram=known && operator.id==='cherkasy' && /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
-    const backup=operator.id==='dtek-kyiv' && operator.links[1] && url===operator.links[1];
+    const backup=operator.links[1] && url===operator.links[1];
     const media=known && (operator.id!=='cherkasy' ? operator.links.includes(url) : /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
     el('source-link').href=media||telegram ? url : operator.source;
-    el('source-name').textContent=telegram ? 'Telegram обленерго' : backup ? 'YASNO · Київ' : operator.name;
+    el('source-name').textContent=telegram ? 'Telegram обленерго'
+      : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
+      : backup && operator.id==='dtek-kyiv-region' ? 'Неофіційна копія · outage-data-ua'
+      : operator.name;
   }
 
   function scheduleURL(queue,date) {

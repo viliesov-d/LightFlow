@@ -9,16 +9,22 @@ import { collectCek, cekSource } from './dnipro.mjs';
 import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
 import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
 import { yasnoSource } from './kyiv-backup.mjs';
-import { dtekNetworks, collectDtek } from './dtek.mjs';
+import { dtekNetworks, collectDtek, regionBackupSource } from './dtek.mjs';
 import { dtekAddress, cekDirectory, lookupCek } from './dtek-cek-address.mjs';
 
 export {sources};
 export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+1+'.'+(i%2+1)));
 
 // A registry entry is evidence for review, never permission to fetch a URL.
+const alternateSources=new Map([
+  ['dtek-kyiv',yasnoSource],
+  ['dtek-kyiv-region',regionBackupSource]
+]);
+
 const adapters={
   ...Object.fromEntries(dtekNetworks.map(network=>[network.id,{
-    queues:network.queues, regions:[network.region], links:network.id==='dtek-kyiv' ? [network.source,yasnoSource] : [network.source],
+    queues:network.queues, regions:[network.region],
+    links:[network.source,alternateSources.get(network.id)].filter(Boolean),
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
   zhytomyr:{
@@ -49,7 +55,7 @@ export function trustedSource(operator,url) {
   try {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
-    if (operator.id==='dtek-kyiv' && url===yasnoSource) return true;
+    if (url===alternateSources.get(operator.id)) return true;
     if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek'].includes(operator.id)) return url===operator.source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     return operator.links.some(prefix=>url.startsWith(prefix));
