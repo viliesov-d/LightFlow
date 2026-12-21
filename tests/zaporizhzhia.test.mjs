@@ -45,6 +45,18 @@ test('the separate server publishes only dated official intervals and explicit u
   await assert.rejects(snapshot('<article><h2>ПРОГНОЗ ГПВ НА 22 ГРУДНЯ</h2></article>'));
 });
 
+test('the relay refreshes 30 seconds before each four-minute Worker tick',async t=>{
+  const timer=t.mock.method(globalThis,'setTimeout',()=>({unref(){}}));
+  let now=new Date('2026-12-21T20:46:37.000Z');
+  const sample=await snapshot();
+  const relay=createRelay({now:()=>now,load:async()=>sample});
+  relay.schedule();
+  assert.equal(timer.mock.calls[0].arguments[1],53000);
+  now=new Date('2026-12-21T20:47:32.000Z');
+  await timer.mock.calls[0].arguments[0]();
+  assert.equal(timer.mock.calls[1].arguments[1],238000);
+});
+
 test('relay clients cannot trigger downloads or extend the lifetime of the last successful result',async t=>{
   t.mock.method(console,'warn',()=>{});
   let now=at,loads=0;

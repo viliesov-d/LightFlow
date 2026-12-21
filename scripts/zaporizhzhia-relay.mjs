@@ -45,12 +45,20 @@ export function createRelay({load=fetchSnapshot,now=()=>new Date()}={}) {
     }
     response.end(JSON.stringify(snapshot));
   }
-  return {refresh,serve};
+  // Start 30 seconds before the Worker's */4 cron, independent of process start time.
+  function schedule() {
+    const delay=240_000-(+now()+30_000)%240_000;
+    setTimeout(async()=>{
+      await refresh();
+      schedule();
+    },delay).unref();
+  }
+  return {refresh,serve,schedule};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const relay=createRelay();
   await relay.refresh();
-  setInterval(relay.refresh,240_000).unref();
+  relay.schedule();
   createServer(relay.serve).listen(Number(process.env.PORT??8789),process.env.HOST??'127.0.0.1');
 }
