@@ -120,6 +120,20 @@ test('Mykolaiv comparison explains that possible outages are shown in group deta
   assert.equal(site.element('queue-rows').children[0].children[1].textContent,'Без планових відключень');
 });
 
+test('Kirovohrad comparison shows unconfirmed hours even without any confirmed outages',async()=>{
+  const operator='kirovohrad';
+  const gap=[{start:'19:00',end:'20:00'}];
+  const overview={operator,date:'2026-12-19',queues:{'1.1':[],'1.2':[{start:'20:00',end:'22:00'}]},
+    unconfirmed:{'1.1':gap,'1.2':gap}};
+  const site=await open({place:'UA35040210010019355',operator,overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  const times=site.element('queue-rows').children.map(row=>row.children[1]);
+  assert.equal(times[0].textContent,undefined);
+  assert.equal(times[0].children[0].textContent,'19:00–20:00 · немає даних');
+  assert.equal(times[1].children[0].className,'unconfirmed');
+  assert.equal(times[1].children[1].textContent,'20:00–22:00');
+});
+
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
   const site=await open({preview:true,place:'UA07080170010083384',queue:'1.1'});
   assert.equal(site.element('place-name').textContent,'Луцьк');

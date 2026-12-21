@@ -12,10 +12,11 @@ export function clockOf(total) {
   return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
 }
 
-export function groupDay(outages, switching = [], possible = []) {
+export function groupDay(outages, switching = [], possible = [], unconfirmed = []) {
   if (!Array.isArray(outages)) throw new Error('Немає перевіреного списку відключень');
   if (!Array.isArray(switching)) throw new Error('Невідомі періоди перемикання');
   if (!Array.isArray(possible)) throw new Error('Невідомі періоди можливих відключень');
+  if (!Array.isArray(unconfirmed)) throw new Error('Некоректні непідтверджені інтервали');
   const periods = (list, state) => list.map(interval => {
     const start = minuteOf(interval.start);
     const end = minuteOf(interval.end, {allowEndOfDay: true});
@@ -23,7 +24,7 @@ export function groupDay(outages, switching = [], possible = []) {
     return {start, end, state};
   });
   const intervals = [...periods(outages,'scheduled_off'), ...periods(switching,'switching'),
-    ...periods(possible,'possible_off')]
+    ...periods(possible,'possible_off'), ...periods(unconfirmed,'unconfirmed')]
     .sort((a,b) => a.start - b.start);
   for (let i = 1; i < intervals.length; i++) {
     if (intervals[i].start < intervals[i - 1].end) {

@@ -22,8 +22,10 @@ export const countdownScript = String.raw`
       : periods.find(p=>p.start===interval.end);
     const at=overnight ? next?.start : interval.end;
     if(!at)return null;
-    const label=next?.state==='possible_off' ? 'Можливе відключення'
+    const label=next?.state==='unconfirmed' ? 'Немає даних'
+      : next?.state==='possible_off' ? 'Можливе відключення'
       : next?.state==='switching' ? 'Перемикання'
+      : interval.state==='unconfirmed' ? (next?.state==='scheduled_off' ? 'Відключення за графіком' : 'Живлення за графіком')
       : next?.state==='scheduled_off' ? 'Відключення'
       : interval.state==='possible_off' ? 'Живлення за графіком'
       : interval.state==='switching' ? 'Кінець перемикань'
@@ -161,6 +163,7 @@ ${catalogLoading}
           </div>
           <div id="countdown" role="timer"></div>
         </div>
+        <p id="unconfirmed-note" hidden>Кораловим позначено години, для яких оператор не підтвердив графік.</p>
         <p id="possible-note" hidden>Фіолетовим позначено можливі відключення.</p>
         <p id="switching-note" hidden>Під час перемикань світла може не бути.</p>
         <div id="outages" aria-label="Планові інтервали"></div>
@@ -260,6 +263,7 @@ ${catalogLoading}
   const states={
     scheduled_on:{css:'on',icon:'#lit',statusIcon:'#bulb',label:'Електропостачання за графіком'},
     scheduled_off:{css:'off',icon:'#unlit',label:'Відключення за графіком'},
+    unconfirmed:{css:'unconfirmed',icon:'#possible',label:'Немає підтверджених даних',note:'Немає даних'},
     switching:{css:'switching',icon:'#refresh',label:'Перемикання, світла може не бути',note:'Перемикання'},
     possible_off:{css:'possible',icon:'#possible',label:'Можливе відключення',note:'Можливе відключення'}
   };
@@ -311,6 +315,7 @@ ${catalogLoading}
     if(!change) {
       let note='';
       if(followingDay!==undefined)note=followingDay?'До кінця завтрашнього дня без змін':'До кінця дня без змін';
+      if(interval.state==='unconfirmed')note='Немає підтверджених даних до кінця дня';
       if(kind.textContent!==note)kind.textContent=note;
       time.removeAttribute('datetime');
       time.textContent=timer.textContent='';
@@ -433,6 +438,7 @@ ${catalogLoading}
 
   function show(data) {
     activeSchedule=data;
+    el('unconfirmed-note').hidden=!data.periods.some(p=>p.state==='unconfirmed');
     el('possible-note').hidden=!data.periods.some(p=>p.state==='possible_off');
     el('switching-note').hidden=!data.periods.some(p=>p.state==='switching');
     const list=el('outages');

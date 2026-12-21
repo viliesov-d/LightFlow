@@ -7,6 +7,7 @@ export const styles = `
   --edge:#29292b;
   --light:#ffda52;
   --shade:#73747c;
+  --unconfirmed:#ff907e;
   background:#000;
   color:var(--ink);
   font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
@@ -94,11 +95,14 @@ input::-webkit-search-cancel-button { display:none }
 .dial-segment.on { stroke:var(--light) }
 .dial-segment.switching { stroke:#76b9ff }
 .dial-segment.possible { stroke:#b095ff }
+.dial-segment.unconfirmed { stroke:var(--unconfirmed) }
+.status.unconfirmed .icon,.segment.unconfirmed .icon,.segment.unconfirmed .duration,
+#unconfirmed-note,.queue-row span .unconfirmed { color:var(--unconfirmed) }
 .status.possible .icon,.segment.possible .icon,.segment.possible .duration,#possible-note { color:#c2abff }
-.segment.possible .power-time { white-space:nowrap }
+.segment.possible .power-time,.segment.unconfirmed .power-time { white-space:nowrap }
 .status.switching .icon,.segment.switching .icon,.segment.switching .duration,#switching-note { color:#8ac5ff }
-.segment.switching,.segment.possible { gap:9px }
-#switching-note,#possible-note { font-size:14px; padding:8px 0 12px }
+.segment.switching,.segment.possible,.segment.unconfirmed { gap:9px }
+#switching-note,#possible-note,#unconfirmed-note { font-size:14px; padding:8px 0 12px }
 .address-source .icon { width:16px; color:var(--light) }
 .dial-divider { stroke:#000; stroke-width:2.2px }
 .dial-divider.major { stroke-width:4.5px }

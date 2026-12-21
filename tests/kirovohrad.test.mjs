@@ -60,13 +60,44 @@ test('Kirovohrad maps only unique official settlements and shares no Cherkasy ad
 });
 
 test('operator switching cells follow the official pairs and retain half-hour transitions',()=>{
-  assert.deepEqual(decodeDay(day),[{start:'12:00',end:'14:00'}]);
-  assert.deepEqual(decodeDay({...times,'05:30':'1','06:00':'1','06:30':'10','23:30':'1'}),
+  assert.deepEqual(decodeDay(day),{outages:[{start:'12:00',end:'14:00'}],unconfirmed:[]});
+  assert.deepEqual(decodeDay({...times,'05:30':'1','06:00':'1','06:30':'10','23:30':'1'}).outages,
     [{start:'05:30',end:'07:00'},{start:'23:30',end:'24:00'}]);
-  assert.deepEqual(decodeDay(times),[]);
+  assert.deepEqual(decodeDay(times),{outages:[],unconfirmed:[]});
   assert.throws(()=>decodeDay({...times,'10:00':'2'}));
-  assert.throws(()=>decodeDay({...times,'10:00':'10','10:30':'10'}));
+  assert.throws(()=>decodeDay({...times,'10:00':'10','10:30':undefined}));
   assert.throws(()=>decodeDay({'00:00':'0'}));
+});
+
+test('paired tens preserve the rest of the day and never count as confirmed outages',async()=>{
+  const storage=env();
+  const worker=createWorker({now:()=>at});
+  const read=async queue=>(await worker.fetch(new Request(
+    'https://t/api/v2/schedule?operator=kirovohrad&date='+date+'&queue='+queue),storage)).json();
+  const rows=graphs();
+  const sync=()=>syncOperators(storage,{at,operators:[op],fetcher:form({graphsForDay:rows})});
+  rows['2.1']={times:{...day,'10:00':'1','10:30':'1','11:00':'10'}};
+  rows['4.2']={times:{...times,'22:00':'10','22:30':'10','23:00':'10','23:30':'10'}};
+  await sync();
+  const result=await read('2.1');
+  const outages=[{start:'10:00',end:'11:00'},{start:'12:00',end:'14:00'}];
+  assert.equal(result.kind,'schedule');
+  assert.equal(result.state,'unconfirmed');
+  assert.equal(result.nextChangeLocal,'12:00');
+  assert.equal(result.totalOutageMinutes,180);
+  assert.deepEqual(result.outages,outages);
+  assert.deepEqual(result.periods.map(p=>[p.state,p.durationMinutes]),[
+    ['scheduled_on',600],['scheduled_off',60],['unconfirmed',60],['scheduled_off',120],['scheduled_on',600]
+  ]);
+  const all=await read('all');
+  assert.deepEqual(all.queues['2.1'],outages);
+  assert.deepEqual(all.queues['4.2'],[]);
+  assert.deepEqual(all.unconfirmed,{'2.1':[{start:'11:00',end:'12:00'}],'4.2':[{start:'22:00',end:'24:00'}]});
+  rows['2.1'].times['11:00']='0';
+  rows['4.2']={times};
+  await sync();
+  assert.equal((await read('2.1')).state,'scheduled_on');
+  assert.equal((await read('all')).unconfirmed,undefined);
 });
 
 test('only the current Kyiv day can be published from this form',async()=>{
