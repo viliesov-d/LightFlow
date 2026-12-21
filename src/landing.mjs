@@ -163,7 +163,6 @@ ${catalogLoading}
           </div>
           <div id="countdown" role="timer"></div>
         </div>
-        <p id="unconfirmed-note" hidden>Кораловим позначено години, для яких оператор не підтвердив графік.</p>
         <p id="possible-note" hidden>Фіолетовим позначено можливі відключення.</p>
         <p id="switching-note" hidden>Під час перемикань світла може не бути.</p>
         <div id="outages" aria-label="Планові інтервали"></div>
@@ -438,7 +437,6 @@ ${catalogLoading}
 
   function show(data) {
     activeSchedule=data;
-    el('unconfirmed-note').hidden=!data.periods.some(p=>p.state==='unconfirmed');
     el('possible-note').hidden=!data.periods.some(p=>p.state==='possible_off');
     el('switching-note').hidden=!data.periods.some(p=>p.state==='switching');
     const list=el('outages');
