@@ -22,6 +22,12 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/fetch-zaporizhzhia.mjs
+      - name: Check connectivity with a full 30 second connection timeout
+        if: failure()
+        run: |
+          curl --silent --show-error --fail --connect-timeout 30 --max-time 30 \
+            --output /dev/null --write-out 'HTTP %{http_code} connect %{time_connect}s total %{time_total}s\n' \
+            https://www.zoe.com.ua/outage/
       - uses: actions/upload-artifact@v4
         with:
           name: zaporizhzhia
