@@ -67,6 +67,26 @@ test('the page starts with both screens hidden and an empty schedule until a loc
   }
 });
 
+test('choosing an overview row focuses the schedule and leaves the native selector alone',async()=>{
+  const overview={operator:'cherkasy',date:'2026-12-19',queues:{'2.1':[],'5.1':[]}};
+  const {element,calls,stored}=await open({place:idOf('Леськи'),overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  const focused=[];
+  const select=element('queue-select');
+  select.focus=()=>focused.push('select');
+  element('schedule').focus=()=>focused.push('schedule');
+  element('schedule').scrollIntoView=()=>{};
+  element('queue-rows').children[1].click();
+  assert.deepEqual(focused,['schedule']);
+  assert.match(html,/<section id="schedule" tabindex="-1"/);
+  assert.equal(select.value,'5.1');
+  assert.equal(stored.get('lightflow.queue'),'5.1');
+  assert.match(calls.at(-1),/queue=5\.1&/);
+  select.value='2.1';
+  select.change();
+  assert.match(calls.at(-1),/queue=2\.1&/);
+});
+
 test('a saved settlement restores its local queues and does not silently pick the first',async()=>{
   const place=idOf('Леськи');
   const site=await open({place});
