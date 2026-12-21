@@ -65,5 +65,5 @@ export async function simulate(count) {
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  for (const n of [1,2,7,8,9,10,24,30]) console.log(n,JSON.stringify(await simulate(n)));
+  for (const n of [1,2,7,8,9,10,11,24,30]) console.log(n,JSON.stringify(await simulate(n)));
 }

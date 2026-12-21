@@ -8,20 +8,22 @@ export function minuteOf(value, {allowEndOfDay = false} = {}) {
   return hour * 60 + minute;
 }
 
-function clockOf(total) {
+export function clockOf(total) {
   return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
 }
 
-export function groupDay(outages, switching = []) {
+export function groupDay(outages, switching = [], possible = []) {
   if (!Array.isArray(outages)) throw new Error('Немає перевіреного списку відключень');
   if (!Array.isArray(switching)) throw new Error('Невідомі періоди перемикання');
+  if (!Array.isArray(possible)) throw new Error('Невідомі періоди можливих відключень');
   const periods = (list, state) => list.map(interval => {
     const start = minuteOf(interval.start);
     const end = minuteOf(interval.end, {allowEndOfDay: true});
     if (start >= end) throw new Error('Неправильний інтервал відключення');
     return {start, end, state};
   });
-  const intervals = [...periods(outages,'scheduled_off'), ...periods(switching,'switching')]
+  const intervals = [...periods(outages,'scheduled_off'), ...periods(switching,'switching'),
+    ...periods(possible,'possible_off')]
     .sort((a,b) => a.start - b.start);
   for (let i = 1; i < intervals.length; i++) {
     if (intervals[i].start < intervals[i - 1].end) {

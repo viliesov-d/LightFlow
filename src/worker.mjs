@@ -44,7 +44,7 @@ export function viewSchedule(record, date, at = new Date(), queue = QUEUE, regio
   const outages = record.outages;
   let periods;
   try {
-    periods = groupDay(outages,record.switching);
+    periods = groupDay(outages,record.switching,record.possible);
   } catch {
     return {...base, reason: 'invalid_data'};
   }
