@@ -553,6 +553,7 @@ export const pickerScript = String.raw`
       const all=reason=>queues.every(q=>data.reasons?.[q]===reason);
       const status=all('suspended') ? 'Дію графіка призупинено'
         : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
+        : all('not_published') && ['volyn','zakarpattia'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
         : 'Не вдалося підтвердити графік. Спробуйте оновити пізніше.';
       message(el('overview-info'),status);
       return;

@@ -191,9 +191,36 @@ test('Chernivtsi uses group numbers and never silently converts a 1.1 subqueue',
   assert.match(saved.calls.at(-1),/operator=chernivtsi&queue=12&/);
 });
 
+test('western operators keep their own schedules, address forms and saved queues',async()=>{
+  for (const [place,operator,name,lookup] of [
+    ['UA07080170010083384','volyn','Волиньобленерго','https://energy.volyn.ua/spozhyvacham/perervy-u-elektropostachanni/hrafik-vidkliuchen/#move'],
+    ['UA21100230010016545','zakarpattia','Закарпаттяобленерго','https://zakarpat.energy/customers/break-in-electricity-supply/schedule/'],
+    ['UA61040490010069060','ternopil','Тернопільобленерго','https://poweron.toe.com.ua/']
+  ]) {
+    const site=await open({place,operator:'cherkasy',queue:'1.1'});
+    assert.equal(site.element('source-name').textContent,name);
+    assert.equal(site.element('address-source').href,lookup);
+    assert.equal(site.element('queue-select').children.length,13);
+    assert.ok(site.calls.at(-1).includes('operator='+operator+'&queue=all'));
+    const saved=await open({place,operator,queue:'6.2'});
+    assert.ok(saved.calls.at(-1).includes('operator='+operator+'&queue=6.2'));
+  }
+});
+
+test('an empty Zakarpattia index is not a day without outages',async()=>{
+  const operator='zakarpattia';
+  const queues=operators.find(o=>o.id===operator).queues;
+  const overview={operator,date:'2026-12-19',queues:Object.fromEntries(queues.map(q=>[q,null])),
+    reasons:Object.fromEntries(queues.map(q=>[q,'not_published']))};
+  const site=await open({place:'UA21100230010016545',operator,overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(site.element('overview-info').textContent,/ще не опублікував/);
+  assert.equal(site.element('queue-rows').children.length,0);
+});
+
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
-  const site=await open({preview:true,place:'UA07080170010083384',queue:'1.1'});
-  assert.equal(site.element('place-name').textContent,'Луцьк');
+  const site=await open({preview:true,place:'UA05020030010063857',queue:'1.1'});
+  assert.equal(site.element('place-name').textContent,'Вінниця');
   assert.equal(site.element('no-coverage').hidden,false);
   for(const id of ['schedule','queue-field','address-panel','site-footer']) assert.ok(site.element(id).hidden);
   site.tick();

@@ -25,11 +25,11 @@
       "regions": ["UA07"],
       "territory": "Волинська область",
       "url": "https://energy.volyn.ua/spozhyvacham/perervy-u-elektropostachanni/hrafik-vidkliuchen/",
-      "schedule": "page",
+      "schedule": "daily",
       "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "dtek-dnipro",
@@ -73,11 +73,11 @@
       "regions": ["UA21"],
       "territory": "Закарпатська область",
       "url": "https://zakarpat.energy/customers/break-in-electricity-supply/schedule/",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "schedule": "daily",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "zaporizhzhia",
@@ -217,11 +217,11 @@
       "regions": ["UA61"],
       "territory": "Тернопільська область",
       "url": "https://poweron.toe.com.ua/",
-      "schedule": "page",
-      "addresses": "list",
+      "schedule": "form",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "kharkiv",

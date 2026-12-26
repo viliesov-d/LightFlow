@@ -45,6 +45,7 @@ function normalize(row,previous,operator,date,queue) {
   if (row.reason==='article_unavailable' && previous?.sourceUrl===row.sourceUrl &&
       previous.publishedAtLocal===source.publishedAtLocal && previous.kind==='schedule') return previous;
   if (row.kind==='suspended') return {...unknown('suspended'),...source};
+  if (row.kind==='unknown' && row.reason==='not_published') return {...unknown('not_published'),...source};
   if (row.kind==='unknown') return {...unknown('new_revision_not_verified'),...source};
   if (row.kind!=='schedule') return unknown('invalid_data');
   try {
@@ -108,7 +109,7 @@ async function saveDay(kv,operator,date,rows,checks,now) {
   return report;
 }
 
-// Reserve four calls unless the adapter has a tighter enforced cap.
+// Reserve four calls unless the adapter declares a different enforced cap.
 const requestLimit=op=>op.maxRequests??4;
 export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=activeOperators}={}) {
   const kv=env?.SCHEDULES;
@@ -120,10 +121,17 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
   const checks=Object.fromEntries(Object.entries(prior??{}).filter(([key])=>keys.has(key)));
   const reports={};
   const budget=operators.reduce((sum,op)=>sum+requestLimit(op),0);
-  // Above 48 requests, rotate batches of at most 12 as before.
-  const rounds=budget<=48 ? 1 : Math.ceil(operators.length/12);
-  const slot=Math.floor(at.getTime()/240000)%rounds;
-  const due=operators.filter((_,index)=>index%rounds===slot);
+  let due=operators;
+  if (budget>48) {
+    // A batch of 12 no longer guarantees a fit with multi-query sources.
+    const batches=Array.from({length:Math.ceil(budget/48)},()=>({calls:0,ops:[]}));
+    for (const op of [...operators].sort((a,b)=>requestLimit(b)-requestLimit(a))) {
+      const batch=batches.reduce((a,b)=>a.calls<=b.calls?a:b);
+      if (batch.calls+requestLimit(op)>48) batches.push({calls:requestLimit(op),ops:[op]});
+      else { batch.calls+=requestLimit(op); batch.ops.push(op); }
+    }
+    due=batches[Math.floor(at.getTime()/240000)%batches.length].ops;
+  }
   // Share an iterator so one slow request only holds its own slot.
   const pending=due.values();
   async function runSlot() {
