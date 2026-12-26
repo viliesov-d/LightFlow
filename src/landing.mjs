@@ -2,7 +2,7 @@
 import { locationMarkup, pickerMarkup, pickerScript } from './location-picker.mjs';
 import { styles, countryStyles } from './web-theme.mjs';
 import { browserOperators, catalogURL } from './web-directory.mjs';
-import { operators as liveOperators } from './operators.mjs';
+import { operators as liveOperators, sources } from './operators.mjs';
 import { nationalSearch } from './ukraine-search.mjs';
 import { panelMarkup, panelStyles, panelScript } from './source-panel.mjs';
 
@@ -130,11 +130,10 @@ ${catalogLoading}
   <section id="external-schedule" hidden aria-labelledby="external-title">
     <svg class="icon" aria-hidden="true"><use href="#calendar"/></svg>
     <h2 id="external-title">Графік доступний лише в оператора</h2>
-    <p>Перевірте години відключень за своєю адресою в Telegram-боті Херсонобленерго.</p>
-    <a id="external-bot" target="_blank" rel="noopener noreferrer">Відкрити бот у Telegram
-      <svg class="icon" aria-hidden="true"><use href="#external"/></svg>
-    </a>
-    <a id="external-site" target="_blank" rel="noopener noreferrer">Сайт Херсонобленерго ↗</a>
+    <p id="external-info"></p>
+    <a id="external-bot" target="_blank" rel="noopener noreferrer"></a>
+    <a id="external-site" target="_blank" rel="noopener noreferrer"></a>
+    <div id="external-more"></div>
   </section>
   <section id="schedule" tabindex="-1" aria-label="Графік електропостачання">
     <div class="day-nav" role="group" aria-label="День">
@@ -490,6 +489,8 @@ ${catalogLoading}
   const storagePrefix = '${preview?"lightflow.ukraine.":"lightflow."}';
   ${panelScript}
   const providers=${JSON.stringify(providers).replace(/</g,'\\u003c')};
+  const noDataRegions=${JSON.stringify(sources.uncovered)};
+  const otherNetworks=${JSON.stringify(sources.operators.filter(o=>o.status==='directory')).replace(/</g,'\\u003c')};
   let pending=null;
   ${pickerScript}
   async function load() {

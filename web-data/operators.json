@@ -49,11 +49,12 @@
       "regions": ["UA14"],
       "territory": "Донецька область",
       "url": "https://www.dtek-dem.com.ua/ua/shutdowns",
-      "schedule": "unknown",
+      "botUrl": "https://t.me/DTEKDonetskiElektromerezhiBot",
+      "schedule": "page",
       "addresses": "unknown",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "external"
     },
     {
       "id": "zhytomyr",
@@ -304,11 +305,11 @@
       "regions": ["UA14"],
       "territory": "Окремі мережі Донецької області",
       "url": "https://www.dtek-pem.com.ua/ua/shutdowns-schedule",
-      "schedule": "unknown",
+      "schedule": "page",
       "addresses": "unknown",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "directory"
     },
     {
       "id": "dtek-vvm",
@@ -316,11 +317,11 @@
       "regions": ["UA12","UA14"],
       "territory": "Окремі мережі Дніпропетровської та Донецької областей",
       "url": "https://www.dtek-vvm.com.ua/ua/shutdowns-schedule",
-      "schedule": "unknown",
+      "schedule": "page",
       "addresses": "unknown",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "directory"
     },
     {
       "id": "cek",
@@ -339,25 +340,29 @@
       "id": "naftogaz-teplo",
       "name": "Нафтогаз Тепло",
       "regions": ["UA46"],
-      "territory": "Окремі мережі Львівської області",
-      "url": "https://www.naftogazteplo.com.ua/?page_id=4582",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "territory": "Новий Розділ та Новояворівськ",
+      "url": "https://www.naftogazteplo.com.ua/services/osr/планові-відключення/",
+      "channels": {
+        "UA46100150010069811": "https://t.me/nr_merezhi",
+        "UA46140050010045115": "https://t.me/nya_merezhi"
+      },
+      "schedule": "page",
+      "addresses": "pdf",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "external"
     },
     {
       "id": "uz",
       "name": "Укрзалізниця",
       "regions": [],
       "territory": "Власні та приєднані мережі у кількох областях, потрібна адресна прив’язка",
-      "url": "https://uz.gov.ua/about/activity/electropostachannia/electro_consumers/temporary_shutdown/",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "url": "https://energy.uz.gov.ua/outages",
+      "schedule": "form",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "directory"
     },
     {
       "id": "atomservice",
@@ -365,11 +370,11 @@
       "regions": ["UA48"],
       "territory": "Окремі мережі Миколаївської області",
       "url": "https://info.dpem.mk.ua/off_graf.html",
-      "schedule": "page",
-      "addresses": "unknown",
+      "schedule": "daily",
+      "addresses": "list",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     }
   ]
 }

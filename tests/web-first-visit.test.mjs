@@ -78,10 +78,12 @@ test('the region filter below search puts connected regions first, sorted in Ukr
   const live=rows.slice(0,firstUpcoming), upcoming=rows.slice(firstUpcoming);
   assert.ok(live.some(row=>row.value==='UA23'));
   assert.ok(live.some(row=>row.value==='UA05'));
-  assert.ok(upcoming.some(row=>row.value==='UA14'));
+  assert.deepEqual(upcoming.map(row=>row.value).sort(),['UA01','UA44','UA85']);
+  assert.match(live.find(row=>row.value==='UA14').children[0].textContent,/Лише в оператора/);
+  assert.equal(live.find(row=>row.value==='UA46').children.length,0);
   for(const code of ['UA59','UA74','UA65']) assert.ok(live.some(row=>row.value===code));
   assert.match(live.find(row=>row.value==='UA65').children[0].textContent,/Лише в оператора/);
-  assert.ok(upcoming.every(row=>row.children[0]?.textContent==='Скоро буде доступно'));
+  assert.ok(upcoming.every(row=>row.children[0]?.textContent==='Немає даних'));
   for (const group of [live,upcoming]) {
     const names=group.map(row=>row.textContent.replace(/^м\. /,''));
     assert.deepEqual(names,[...names].sort((a,b)=>a.localeCompare(b,'uk')));
@@ -107,9 +109,14 @@ test('coverage follows the settlement code even within one region and Enter cann
   const [kherson]=search('Херсон');
   assert.ok(kherson.click);
   assert.match(kherson.children.at(-1).textContent,/Лише в оператора/);
-  const [pending]=search('Краматорськ');
-  assert.equal(pending['aria-disabled'],'true');
-  assert.equal(pending.children.at(-1).textContent,'Скоро буде доступно');
+  const [donetsk]=search('Краматорськ');
+  assert.ok(donetsk.click);
+  assert.match(donetsk.children.at(-1).textContent,/Лише в оператора/);
+  for (const name of ['Луганськ','Сімферополь','Севастополь']) {
+    const [pending]=search(name);
+    assert.equal(pending['aria-disabled'],'true');
+    assert.equal(pending.children.at(-1).textContent,'Немає даних');
+  }
   element('region-select').value='UA23';
   assert.ok(search('Запоріжжя')[0].click);
   assert.equal(search('Мелітополь')[0]['aria-disabled'],'true');
@@ -327,12 +334,42 @@ test('Kherson only links to the operator, without a schedule, copied queue or au
 });
 
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
-  const site=await open({preview:true,place:'UA14120090010038661',queue:'1.1'});
-  assert.equal(site.element('place-name').textContent,'Краматорськ');
+  const site=await open({preview:true,place:'UA23080070010092407',queue:'1.1'});
+  assert.equal(site.element('place-name').textContent,'Мелітополь');
   assert.equal(site.element('no-coverage').hidden,false);
   for(const id of ['schedule','queue-field','address-panel','site-footer']) assert.ok(site.element(id).hidden);
   site.tick();
   assert.deepEqual(site.calls,[catalogURL]);
+});
+
+test('external networks open the correct city channel and never request or restore a queue',async()=>{
+  for (const [place,operator,name] of [
+    ['UA14120090010038661','dtek-donetsk','DTEKDonetskiElektromerezhiBot'],
+    ['UA65100150010064384','kherson','KhersonoblenergoBot'],
+    ['UA46100150010069811','naftogaz-teplo','nr_merezhi'],
+    ['UA46140050010045115','naftogaz-teplo','nya_merezhi']
+  ]) {
+    const site=await open({place,operator,queue:'1.1'});
+    site.tick();
+    assert.equal(site.element('external-schedule').hidden,false);
+    assert.equal(site.element('external-bot').href,'https://t.me/'+name);
+    assert.equal(site.element('external-more').children.length,operator==='dtek-donetsk'?3:0);
+    assert.equal(site.element('queue-field').hidden,true);
+    assert.deepEqual(site.calls,[catalogURL]);
+    assert.deepEqual(site.element('other-links').children.map(a=>new URL(a.href).host).sort(),
+      ['energy.uz.gov.ua','www.dtek-pem.com.ua','www.dtek-vvm.com.ua']);
+  }
+});
+
+test('Atomservice can only be chosen for mapped places and switching networks clears the queue',async()=>{
+  const site=await open({place:'UA48040250010045068',operator:'mykolaiv',queue:'1.1'});
+  assert.match(site.calls.at(-1),/operator=mykolaiv&queue=1.1/);
+  site.element('network-options').children.find(b=>b.textContent==='Атомсервіс').click();
+  assert.match(site.calls.at(-1),/operator=atomservice&queue=all/);
+  assert.equal(site.stored.get('lightflow.queue'),'');
+  const other=await open({place:'UA48020010080089974',operator:'atomservice',queue:'1.1'});
+  assert.match(other.calls.at(-1),/operator=mykolaiv&queue=all/);
+  assert.equal(other.element('networks').hidden,true);
 });
 
 test('the preview still serves a restored local schedule without downloading addresses',async()=>{

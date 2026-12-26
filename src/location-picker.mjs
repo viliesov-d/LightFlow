@@ -41,6 +41,10 @@ export const locationMarkup = `
     </svg>
     <h1 id="location-title">Де ви живете?</h1>
     ${searchField('settlement','Місто, селище чи село','settlement-select',regionPicker)}
+    <details id="other-networks">
+      <summary>Інші оператори</summary>
+      <div id="other-links"></div>
+    </details>
   </div>`;
 
 export const pickerMarkup = `
@@ -142,9 +146,9 @@ export const pickerScript = String.raw`
     node.hidden = !text;
   }
 
-  function markUpcoming(row) {
+  function markUpcoming(row,code) {
     row.className='upcoming';
-    row.append(makeNode('span','soon','Скоро буде доступно'));
+    row.append(makeNode('span','soon',noDataRegions.includes(code)?'Немає даних':'Скоро буде доступно'));
   }
 
   function combobox(id, listId, minimum, getItems, onChoose) {
@@ -223,11 +227,11 @@ export const pickerScript = String.raw`
         } else option.textContent = item.name;
         if (item.caption) option.append(makeNode('small','',item.caption));
         const matches=countrySearch?networks(item):null;
-        if (matches?.length===1 && matches[0].botUrl)
+        if (matches?.length===1 && matches[0].external)
           option.append(makeNode('small','operator-only','Лише в оператора ↗'));
         if (countrySearch && !matches.length) {
           option.setAttribute('aria-disabled','true');
-          markUpcoming(option);
+          markUpcoming(option,item.region);
         } else option.addEventListener('click',()=>pick(item));
         fragment.append(option);
       }
@@ -306,7 +310,7 @@ export const pickerScript = String.raw`
   let directory;
   let manual = false;
   let mappingDay = kyivDate();
-  const hasCoverage = () => !!operator && !operator.botUrl;
+  const hasCoverage = () => !!operator && !operator.external;
   const inSeason = () => directory && (!directory.start || (mappingDay>=directory.start && mappingDay<directory.end));
   const placeData = item => inSeason() && item ? directory.places[item.id] : null;
   const queuesFor = item => !operator ? [] : manual ? operator.queues : placeData(item)?.queues || operator.queues;
@@ -322,6 +326,37 @@ export const pickerScript = String.raw`
   function resolveOperator(item,preferred) {
     const matches=networks(item);
     return matches.length===1 ? matches[0] : matches.find(op=>op.id===preferred) || null;
+  }
+  function directoryLink(op) {
+    const link=makeNode('a','',op.name+' ↗');
+    link.href=op.url;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    return link;
+  }
+  for (const op of otherNetworks) {
+    const link=directoryLink(op);
+    link.append(makeNode('small','',op.regions.length?op.territory:'Перевірити відключення за адресою'));
+    el('other-links').append(link);
+  }
+  function renderExternal() {
+    el('external-schedule').hidden=!operator?.external;
+    if (!operator?.external) return;
+    const channel=operator.channels?.[place.id];
+    const kherson=operator.id==='kherson';
+    const action=el('external-bot'),site=el('external-site');
+    el('external-info').textContent=kherson
+      ? 'Перевірте години відключень за своєю адресою в Telegram-боті Херсонобленерго.'
+      : channel ? 'Перевірте графік для міста '+place.name+' у каналі місцевої філії «Нафтогаз Тепло».'
+      : 'Уточніть відключення за адресою на сайті ДТЕК Донецькі електромережі або в чат-боті.';
+    action.href=channel || operator.botUrl;
+    action.textContent=(channel?'Відкрити канал філії':'Відкрити бот у Telegram')+' ↗';
+    site.href=operator.source;
+    site.textContent='Сайт '+operator.name+' ↗';
+    const more=el('external-more');
+    more.replaceChildren();
+    const others=otherNetworks.filter(op=>op.regions.includes(place.region));
+    if (others.length) more.append(makeNode('small','','Інші мережі області'),...others.map(directoryLink));
   }
   function renderNetworks(matches) {
     el('networks').hidden=matches.length<2;
@@ -375,8 +410,8 @@ export const pickerScript = String.raw`
     const button = makeNode('button','',label);
     button.type='button';
     button.value=code;
-    if (code && !coveredRegions.has(code)) markUpcoming(button);
-    else if (providers.some(op=>op.botUrl && op.regions.includes(code)))
+    if (code && !coveredRegions.has(code)) markUpcoming(button,code);
+    else if (providers.some(op=>op.external && !op.placeIds && op.regions.includes(code)))
       button.append(makeNode('span','operator-only','Лише в оператора ↗'));
     button.addEventListener('click',()=>{
       filter.value=code;
@@ -573,12 +608,8 @@ export const pickerScript = String.raw`
     const unavailable = !hasCoverage();
     home.classList.toggle('without-schedule',unavailable);
     for (const id of ['queue-field','address-panel','schedule','site-footer']) el(id).hidden = unavailable;
-    el('no-coverage').hidden = !unavailable || matches.length>1 || !!operator?.botUrl;
-    el('external-schedule').hidden=!operator?.botUrl;
-    if (operator?.botUrl) {
-      el('external-bot').href=operator.botUrl;
-      el('external-site').href=operator.source;
-    }
+    el('no-coverage').hidden = !unavailable || matches.length>1 || !!operator?.external;
+    renderExternal();
     message(el('coverage-place'),unavailable && place && !place.capital ? place.caption : '');
     el('street-search').disabled = false;
     el('street-search').placeholder = 'Вулиця';
@@ -639,9 +670,11 @@ export const pickerScript = String.raw`
       message(el('overview-info'),status);
       return;
     }
-    const possible=operator.id==='mykolaiv' || operator.id==='chernivtsi';
+    const possible=['mykolaiv','chernivtsi','atomservice'].includes(operator.id);
     message(el('overview-info'),operator.id==='chernivtsi'
       ? 'Оберіть групу, щоб побачити також час можливого відключення (МЗ у графіку оператора).'
+      : operator.id==='atomservice'
+      ? 'Фіолетовим позначено можливі відключення, блакитним — перемикання.'
       : possible
       ? 'Тут показано прогнозовані й додаткові відключення. Оберіть підчергу, щоб побачити можливі відключення та перемикання.' : '');
     const suggested = suggestionsFor(place);
@@ -651,14 +684,16 @@ export const pickerScript = String.raw`
       const times = makeNode('span','');
       const outages = data.queues[q];
       const gaps = data.unconfirmed?.[q] ?? [];
+      const alerts = data.alerts?.[q] ?? [];
       if (!Array.isArray(outages)) times.textContent = data.reasons?.[q]==='suspended'?'Дію графіка призупинено':'Графік не підтверджено';
       else if (data.trust?.[q]==='conflict') times.textContent='Вибрати джерело →';
-      else if (!outages.length && !gaps.length) times.textContent = data.trust?.[q]?'Відключень не вказано':possible?'Без планових відключень':'Без відключень';
+      else if (!outages.length && !gaps.length && !alerts.length) times.textContent = data.trust?.[q]?'Відключень не вказано':possible?'Без планових відключень':'Без відключень';
       else {
-        const spans = gaps.length ? [...outages,...gaps].sort((a,b)=>minute(a.start)-minute(b.start)) : outages;
+        const spans = [...outages,...gaps,...alerts].sort((a,b)=>minute(a.start)-minute(b.start));
         for (const span of spans) {
           const gap = gaps.includes(span);
-          times.append(makeNode('span',gap?'unconfirmed':'',span.start+'–'+span.end+(gap?' · немає даних':'')));
+          const note=gap?' · немає даних':span.state==='possible_off'?' · можливе':span.state==='switching'?' · перемикання':'';
+          times.append(makeNode('span',gap?'unconfirmed':span.state||'',span.start+'–'+span.end+note));
         }
       }
       if (!data.sharedSource && data.trust?.[q]) times.append(makeNode('small','trust-caption',trustNames[data.trust[q]]));
@@ -737,6 +772,7 @@ export const pickerScript = String.raw`
   queueSelect.addEventListener('change',()=>chooseQueue(queueSelect.value));
 
   function showPicker(changing) {
+    el('other-networks').open=false;
     locationScreen.classList.toggle('searching',false);
     toggleRegions(false);
     filter.value = '';

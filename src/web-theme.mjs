@@ -258,6 +258,7 @@ footer a { gap:4px }
   .location-header:has(#cancel-location[hidden]) { justify-content:center }
   #change-place { padding-inline:9px; gap:6px }
   #change-place .icon { display:none }
+  #place-name { font-size:15px; letter-spacing:-.25px }
   #edit-place { font-size:12px }
   #settlement-search { font-size:16px; padding-left:44px }
   .location-content .control>.icon { left:14px }
@@ -293,15 +294,29 @@ export const countryStyles = `
 #directory-load { min-height:85svh; color:var(--dim) }
 #directory-load .brand { color:var(--ink) }
 #directory-retry { color:var(--light) }
-#networks { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px }
+#networks { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:10px }
 #network-title { color:var(--dim); font-size:14px }
-#network-options { display:flex; gap:4px; padding:4px; border-radius:14px; background:var(--surface) }
-#network-options button { min-height:38px; padding:0 18px; border-radius:10px; font-weight:600 }
+#network-options { display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:14px; background:var(--surface); max-width:100% }
+#network-options button { flex:1 0 auto; max-width:100%; min-height:38px; padding:0 18px; border-radius:10px; font-weight:600 }
 #network-options button[aria-pressed=true] { color:#000; background:var(--light) }
 #network-options button:focus-visible { outline:2px solid var(--light); outline-offset:1px }
 .without-schedule #networks { flex-direction:column; padding:clamp(32px,15svh,120px) 0; grid-column:1/-1; gap:20px }
 .without-schedule #network-title { color:var(--ink); font-size:24px; font-weight:550; letter-spacing:-.025em }
 .without-schedule #network-options button { min-width:118px; min-height:46px; font-size:16px }
+.without-schedule:has(#external-schedule:not([hidden])) #networks { padding:14px 0 0; gap:8px }
+.without-schedule:has(#external-schedule:not([hidden])) #network-title { font-size:14px; color:var(--dim) }
+#other-networks { margin:8px auto 20px; font-size:14px; color:var(--dim) }
+#other-networks summary { cursor:pointer; padding:12px; width:fit-content; margin:auto }
+#other-networks summary:hover,#other-networks[open] summary { color:var(--ink) }
+#other-links { border-radius:16px; background:var(--surface); padding:0 16px }
+#other-links a { display:flex; flex-direction:column; align-items:start; text-align:left; padding:12px 0; gap:3px; color:var(--ink); font-weight:500 }
+#other-links a+a { border-top:1px solid var(--edge) }
+#other-links small { color:var(--dim); font-size:13px; font-weight:400 }
+#external-more:not(:empty) { border-top:1px solid var(--edge); margin-top:18px; padding-top:16px; display:flex; flex-direction:column; font-size:14px }
+#external-more small { color:var(--dim); margin-bottom:6px; font-size:13px }
+#external-more a:hover,#other-links a:hover { color:var(--light) }
+.queue-row span .possible_off { color:#c2abff }
+.queue-row span .switching { color:#8ac5ff }
 #source-name { overflow-wrap:anywhere }
 .without-schedule .pick-row { grid-template-columns:minmax(0,1fr) }
 .location-content .operator-only { font-size:12px; color:var(--dim); font-weight:400 }
@@ -310,7 +325,6 @@ export const countryStyles = `
 #external-title { font-size:clamp(21px,4vw,28px); font-weight:560; line-height:1.23; letter-spacing:-.7px }
 #external-schedule p { margin:12px 0 24px; color:var(--dim); font-size:15px }
 #external-bot { background:var(--light); color:#101010; font-weight:600; font-size:15px; border-radius:13px; min-height:48px; padding:0 22px }
-#external-bot .icon { width:17px }
 #external-site { margin-top:6px; color:var(--dim); font-size:13px }
 #no-coverage { min-height:62svh; padding:24px 0; max-width:420px; margin:auto }
 #no-coverage .icon { width:40px; height:40px; color:var(--dim); margin-bottom:8px; stroke-width:1.4 }

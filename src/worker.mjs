@@ -205,11 +205,19 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           const queues=Object.fromEntries(views.map(v=>[v.queue,v.outages]));
           if (!web) return jsonResponse({date,queues});
           const reasons=Object.fromEntries(views.map(v=>[v.queue,v.reason]));
-          const trust={},deadlines=[],summaries=[];
+          const trust={},deadlines=[],summaries=[],alerts={};
+          const addAlerts=(queue,periods)=>{
+            const spans=periods?.filter(p=>p.state==='possible_off' || p.state==='switching');
+            if (spans?.length) alerts[queue]=spans;
+          };
+          if (operator.id==='atomservice' && !withSources) {
+            for (const view of views) addAlerts(view.queue,view.periods);
+          }
           if (withSources) for (const q of operator.queues) {
             const result=sourcesFor(q);
             if (!result) continue;
             const first=result.choices[0];
+            if (operator.id==='atomservice') addAlerts(q,first.periods);
             if (result.choices.length===1) {
               const {name,trust,refs,checkedAt,stale}=first;
               summaries.push({name,trust,refs,checkedAt,stale});
@@ -234,6 +242,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
             summaries.every(s=>JSON.stringify(s)===JSON.stringify(summaries[0])) ? summaries[0] : null;
           return jsonResponse({...identity,queues,reasons,expiresAt,
             ...(sharedSource?{sharedSource}:{}),
+            ...(Object.keys(alerts).length?{alerts}:{}),
             ...(Object.keys(trust).length?{trust}:{}),
             ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{}),
             ...(showTime?{checkedAt:backup.checkedAt}:{})});

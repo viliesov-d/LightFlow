@@ -17,6 +17,7 @@ import { copiedNetwork } from './northern-schedules.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
+import { collectAtomservice, atomSource } from './atomservice.mjs';
 import { collectZaporizhzhia, zaporizhzhiaSource } from './zaporizhzhia.mjs';
 import { collectCek, cekSource } from './dnipro.mjs';
 import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
@@ -39,6 +40,13 @@ const alternateSources=new Map([
 ]);
 
 const adapters={
+  atomservice:{
+    queues:QUEUES, regions:['UA48'], links:[atomSource], addressUrl:atomSource,
+    collect:collectAtomservice, maxRequests:1,
+    // Південноукраїнськ, Костянтинівка (Південноукраїнська громада), Полянка, Прибужжя, Олександрівка.
+    placeIds:['UA48040250010045068','UA48040250020017014','UA48080010100045324','UA48040230010083896','UA48040190010081999'],
+    notice:'1-І у таблиці оператора — це 1.1, а 1-ІІ — 1.2'
+  },
   ...Object.fromEntries(sources.operators.filter(o=>['sumy','chernihiv'].includes(o.id)).map(o=>[o.id,copiedNetwork(o)])),
   ...Object.fromEntries(sources.operators.filter(o=>['volyn','zakarpattia'].includes(o.id)).map(o=>[o.id,{
     queues:QUEUES,regions:o.regions,links:[o.url],maxRequests:3,collect:options=>collectPoweron(o,options),
