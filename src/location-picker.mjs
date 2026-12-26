@@ -313,7 +313,8 @@ export const pickerScript = String.raw`
   function networks(item) {
     if (!item) return [];
     return providers.filter(op=>op.placeIds ? op.placeIds.includes(item.id)
-      : op.regions.some(code=>item.id.startsWith(code)) && (!op.directory?.localOnly || !!op.directory.places[item.id]));
+      : op.regions.some(code=>item.id.startsWith(code)) && !op.excludedPlaces?.includes(item.id)
+        && (!op.directory?.localOnly || !!op.directory.places[item.id]));
   }
   function resolveOperator(item,preferred) {
     const matches=networks(item);
@@ -599,7 +600,7 @@ export const pickerScript = String.raw`
       else if (manual) info = 'Ручний вибір';
       else if (data?.note) info = data.note;
       else if (suggestions.length) info = 'За попередніми графіками — '+suggestions.join(', ')+'. Лише підказка.';
-      else if (operator.addressUrl) info = operator.name;
+      else if (operator.addressUrl || operator.id==='kharkiv') info = operator.name;
       else if (!data) info = 'Підчергу не визначено';
       else if (places.some(p=>p.id!==place.id && p.name===place.name)) info = place.caption;
     }
@@ -619,7 +620,7 @@ export const pickerScript = String.raw`
       const all=reason=>queues.every(q=>data.reasons?.[q]===reason);
       const status=all('suspended') ? 'Дію графіка призупинено'
         : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
-        : all('not_published') && ['volyn','zakarpattia'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
+        : all('not_published') && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
         : 'Не вдалося підтвердити графік. Спробуйте оновити пізніше.';
       message(el('overview-info'),status);
       return;

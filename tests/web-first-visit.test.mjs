@@ -250,6 +250,18 @@ test('western operators keep their own schedules, address forms and saved queues
   }
 });
 
+test('Rivne excludes Varash city, and all three regional profiles have independent queues',async()=>{
+  const varash=await open({place:'UA56020030010034121',queue:'1.1',operator:'rivne'});
+  assert.equal(varash.element('no-coverage').hidden,false);
+  assert.deepEqual(varash.calls,[catalogURL]);
+  for (const [place,operator] of [['UA56060470010041018','rivne'],['UA56040110010080334','rivne'],
+      ['UA26040190010045761','prykarpattia'],['UA63120270010096107','kharkiv']]) {
+    const site=await open({place,operator:'volyn',queue:'1.1'});
+    assert.equal(site.element('queue-select').children.length,13);
+    assert.equal(site.calls.at(-1),'/api/v2/schedule?operator='+operator+'&queue=all&date=2026-12-19');
+  }
+});
+
 test('an empty Zakarpattia index is not a day without outages',async()=>{
   const operator='zakarpattia';
   const queues=operators.find(o=>o.id===operator).queues;

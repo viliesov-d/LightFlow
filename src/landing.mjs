@@ -212,7 +212,7 @@ ${catalogLoading}
   function showSource(url) {
     if (!operator) return;
     const known=typeof url==='string' && operator.links.some(prefix=>url.startsWith(prefix));
-    const telegram=known && operator.id==='cherkasy' && /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
+      const telegram=known && /^https:\/\/t\.me\/(?:pat_cherkasyoblenergo|kharkivenergy)\/\d+$/.test(url);
     const backup=operator.links[1] && url===operator.links[1];
     const media=known && (operator.id!=='cherkasy' ? operator.links.includes(url) : /^https:\/\/(?:www\.)?cherkasyoblenergo\.com\/media\/[a-z0-9-]+$/i.test(url));
     el('source-link').href=media||telegram ? url : operator.source;
@@ -492,7 +492,7 @@ ${catalogLoading}
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
           tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') :
-          data.reason==='not_published' && ['volyn','zakarpattia'].includes(operator.id)
+          data.reason==='not_published' && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id)
             ? 'Оператор ще не опублікував графік на сьогодні' : 'Графік поки недоступний';
         clearUnknown(info);
         if(data.reason==='suspended') {

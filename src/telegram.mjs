@@ -45,24 +45,28 @@ function targetDate(text,publishedAtLocal) {
     'Графік погодинних відключень (ГПВ) на '+updated[1],publishedAtLocal):null;
 }
 
-/** Read separate posts from the channel's public /s/ HTML page. */
-export function parseTelegramChannel(html,{at=new Date(),queue=QUEUE}={}) {
+/** Read only attributable posts from the requested public channel. */
+export function* channelPosts(html,channel,at) {
   const source=String(html);
   const wrap=/<div\b(?=[^>]*\bclass=["'][^"']*\btgme_widget_message_wrap\b)[^>]*>/gi;
   const starts=[...source.matchAll(wrap)].map(m=>m.index);
-  const results=[];
   for(let i=0;i<starts.length;i++){
     const chunk=source.slice(starts[i],starts[i+1]??source.length);
-    const post=chunk.match(/\bdata-post=["'](pat_cherkasyoblenergo\/\d+)["']/i)?.[1];
-    if(!post)continue;
+    const post=chunk.match(/\bdata-post=["']([a-z0-9_]+\/\d+)["']/i)?.[1];
+    if(!post || post.split('/')[0]!==channel)continue;
     const rawTime=chunk.match(/<time\b[^>]*\bdatetime=["']([^"']+)["']/i)?.[1];
     const millis=Date.parse(rawTime??'');
     if(!Number.isFinite(millis)||millis>at.getTime()+60_000)continue;
     const match=chunk.match(/<div\b(?=[^>]*\bclass=["'][^"']*\btgme_widget_message_text\b)[^>]*>([\s\S]*?)<\/div>/i);
     if(!match)continue;
-    const text=htmlToText(match[1]);
+    yield {post,millis,text:htmlToText(match[1]),publishedAtLocal:kyivDateTime(new Date(millis))};
+  }
+}
+
+export function parseTelegramChannel(html,{at=new Date(),queue=QUEUE}={}) {
+  const results=[];
+  for(const {post,millis,text,publishedAtLocal} of channelPosts(html,'pat_cherkasyoblenergo',at)){
     if(!/Години\s+відсутності\s+електропостачання\s*:/iu.test(text))continue;
-    const publishedAtLocal=kyivDateTime(new Date(millis));
     const date=targetDate(text,publishedAtLocal);
     if(!date||Math.abs(millis-Date.parse(date+'T12:00:00Z'))>MAX_POST_DISTANCE_MS)continue;
     const anchor=text.search(/Години\s+відсутності\s+електропостачання\s*:/iu);

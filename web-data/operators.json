@@ -180,12 +180,12 @@
       "name": "Прикарпаттяобленерго",
       "regions": ["UA26"],
       "territory": "Івано-Франківська область",
-      "url": "https://oe.if.ua/uk/emergency_shutdowns",
-      "schedule": "interactive",
-      "addresses": "unknown",
+      "url": "https://svitlo.oe.if.ua/",
+      "schedule": "daily",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "sumy",
@@ -205,11 +205,11 @@
       "regions": ["UA56"],
       "territory": "Рівненська область, у Вараші діє окремий порядок",
       "url": "https://www.roe.vsei.ua/disconnections",
-      "schedule": "page",
-      "addresses": "unknown",
+      "schedule": "daily",
+      "addresses": "pdf",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "ternopil",
@@ -228,12 +228,12 @@
       "name": "Харківобленерго",
       "regions": ["UA63"],
       "territory": "Харківська область",
-      "url": "https://www.oblenergo.kharkov.ua/getinfoingao",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "url": "https://t.me/s/kharkivenergy",
+      "schedule": "daily",
+      "addresses": "pdf",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "kherson",

@@ -9,6 +9,9 @@ import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
 import { collectTernopil, ternopilRequests, ternopilSource } from './ternopil.mjs';
 import { collectPoweron } from './poweron.mjs';
+import { collectRivne, rivneSource, varashCity } from './rivne.mjs';
+import { collectPrykarpattia, prykarpattiaSource } from './prykarpattia.mjs';
+import { collectKharkiv, kharkivSource } from './kharkiv.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
@@ -55,6 +58,20 @@ const adapters={
     queues:QUEUES, regions:['UA61'], links:[ternopilSource], collect:collectTernopil,
     maxRequests:ternopilRequests, addressUrl:ternopilSource,
     notice:'Для підчерг із позначкою #Пд перевірте графік за адресою в оператора'
+  },
+  rivne:{
+    queues:QUEUES, regions:['UA56'], excludedPlaces:[varashCity], links:[rivneSource],
+    collect:collectRivne, maxRequests:1, addressUrl:rivneSource,
+    notice:'Через перемикання час може відрізнятися до години'
+  },
+  kharkiv:{
+    queues:QUEUES, regions:['UA63'], links:[kharkivSource,'https://t.me/kharkivenergy/'],
+    collect:collectKharkiv, maxRequests:1,
+    notice:'Години орієнтовні й уже враховують час на перемикання'
+  },
+  prykarpattia:{
+    queues:QUEUES, regions:['UA26'], links:[prykarpattiaSource],
+    collect:collectPrykarpattia, maxRequests:QUEUES.length, addressUrl:prykarpattiaSource
   },
   lviv:{
     maxRequests:2,
@@ -108,6 +125,7 @@ export function trustedSource(operator,url) {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
     if (url===alternateSources.get(operator.id)) return true;
+    if (operator.id==='kharkiv') return url===kharkivSource || /^https:\/\/t\.me\/kharkivenergy\/\d+$/.test(url);
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     if (Object.hasOwn(adapters,operator.id)) return url===operator.source;
     return operator.links.some(prefix=>url.startsWith(prefix));
