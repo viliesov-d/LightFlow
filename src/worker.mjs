@@ -7,6 +7,9 @@ import { QUEUE } from './cherkasy.mjs';
 import { operators as liveOperators, QUEUES } from './operators.mjs';
 import { CHECKS, dayKey, readRecord, syncOperators } from './operator-sync.mjs';
 import { kyivClock, tomorrowOf, FRESH_FOR_MS } from './kyiv-clock.mjs';
+import { svitlyachokLifetime } from './chernivtsi.mjs';
+
+const lifetime=data=>data.sourceKind==='svitlyachok' ? svitlyachokLifetime : FRESH_FOR_MS;
 
 export { kyivClock, tomorrowOf, QUEUES };
 const REGION = 'cherkasy';
@@ -34,7 +37,8 @@ export function viewSchedule(record, date, at = new Date(), queue = QUEUE, regio
     sourceKind: record.sourceKind ?? 'official_media',
     publishedAtLocal: record.publishedAtLocal ?? null
   };
-  if (!Number.isFinite(checkedMs) || ageMs < -60_000 || ageMs > FRESH_FOR_MS) {
+  if (!Number.isFinite(checkedMs) || ageMs < -60_000 || ageMs > lifetime(record) ||
+      (record.sourceKind==='svitlyachok' && ageMs===svitlyachokLifetime)) {
     return {...base, reason: 'stale'};
   }
   if (record.kind !== 'schedule') {
@@ -184,7 +188,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         };
         const identity={operator:operator.id,operatorName:operator.name,date};
         const expiry=data=>data.kind==='schedule' || data.reason==='suspended'
-          ? new Date(Date.parse(data.checkedAt)+FRESH_FOR_MS).toISOString() : null;
+          ? new Date(Date.parse(data.checkedAt)+lifetime(data)).toISOString() : null;
         if (queue==='all') {
           const views=operator.queues.map(scheduleFor);
           const queues=Object.fromEntries(views.map(v=>[v.queue,v.outages]));
@@ -196,9 +200,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
             if (gaps?.length) unconfirmed[view.queue]=gaps.map(({start,end})=>({start,end}));
           }
           const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
-          const backup=views.find(v=>v.kind==='schedule' && ['yasno','outage_data_ua'].includes(v.sourceKind));
+          const backup=views.find(v=>v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind));
           return jsonResponse({...identity,queues,reasons,expiresAt,
-            ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{})});
+            ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{}),
+            ...(backup?.sourceKind==='svitlyachok'?{checkedAt:backup.checkedAt}:{})});
         }
         const view=scheduleFor(queue);
         if (!web) {

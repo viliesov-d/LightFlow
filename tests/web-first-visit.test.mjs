@@ -176,7 +176,8 @@ test('Khmelnytskyi has its own queue finder and ignores a selection from another
 
 test('Chernivtsi uses group numbers and never silently converts a 1.1 subqueue',async()=>{
   const place='UA73060610010033137',operator='chernivtsi';
-  const overview={operator,date:'2026-12-19',queues:{'1':[]}};
+  const overview={operator,date:'2026-12-19',queues:{'1':[]},checkedAt:'2026-12-19T07:04:02Z',
+    sourceUrl:'https://github.com/ABovsh/svitlyachok-data/blob/main/data/chernivtsi.json'};
   const site=await open({place,operator,queue:'1.1',overview});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(site.element('queue-label').textContent,'Група');
@@ -184,6 +185,8 @@ test('Chernivtsi uses group numbers and never silently converts a 1.1 subqueue',
   assert.equal(site.element('address-source').href,'https://oblenergo.cv.ua/shutdowns-search/');
   assert.match(site.calls.at(-1),/operator=chernivtsi&queue=all/);
   assert.match(site.element('overview-info').textContent,/МЗ/);
+  assert.equal(site.element('source-name').textContent,'Неофіційна копія · Світлячок');
+  assert.equal(site.element('updated').textContent,'Перевірено 09:04');
   const saved=await open({place,operator,queue:'12'});
   assert.match(saved.calls.at(-1),/operator=chernivtsi&queue=12&/);
 });
