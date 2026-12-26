@@ -219,6 +219,7 @@ ${catalogLoading}
     el('source-name').textContent=telegram ? 'Telegram обленерго'
       : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
       : backup && operator.id==='chernivtsi' ? 'Неофіційна копія · Світлячок'
+      : backup && operator.id==='vinnytsia' ? 'Неофіційна копія · Буде світло'
       : backup && ['dtek-kyiv-region','poltava','rivne'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
       : operator.name;
   }
@@ -461,7 +462,7 @@ ${catalogLoading}
 
   function showChecked(data) {
     const time=data.checkedAt ? stamp.format(new Date(data.checkedAt)) : '';
-    const copy=['chernivtsi','rivne'].includes(operator.id) && data.sourceUrl===operator.links[1];
+    const copy=['chernivtsi','rivne','vinnytsia'].includes(operator.id) && data.sourceUrl===operator.links[1];
     el('updated').textContent=time?(copy?'Перевірено ':'Оновлено ')+time:'';
     el('updated').dataset.time=time;
   }
@@ -491,11 +492,13 @@ ${catalogLoading}
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
+          operator.id==='vinnytsia' && data.reason==='new_revision_not_verified' ? 'Графік не підтверджено' :
+          operator.id==='vinnytsia' && data.reason==='not_published' ? missingCopyMessage() :
           tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') :
           data.reason==='not_published' && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id)
             ? 'Оператор ще не опублікував графік на сьогодні' : 'Графік поки недоступний';
         clearUnknown(info);
-        if (operator.id==='rivne' && data.reason==='not_published' && data.sourceUrl===operator.links[1]) {
+        if ((operator.id==='vinnytsia' || (operator.id==='rivne' && data.reason==='not_published')) && data.sourceUrl===operator.links[1]) {
           showSource(data.sourceUrl);
           showChecked(data);
         }

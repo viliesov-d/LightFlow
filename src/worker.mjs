@@ -38,7 +38,7 @@ export function viewSchedule(record, date, at = new Date(), queue = QUEUE, regio
     publishedAtLocal: record.publishedAtLocal ?? null
   };
   if (!Number.isFinite(checkedMs) || ageMs < -60_000 || ageMs > lifetime(record) ||
-      (record.sourceKind==='svitlyachok' && ageMs===svitlyachokLifetime)) {
+      (['svitlyachok','vinnytsia_copy'].includes(record.sourceKind) && ageMs===lifetime(record))) {
     return {...base, reason: 'stale'};
   }
   if (record.kind !== 'schedule') {
@@ -200,11 +200,13 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
             if (gaps?.length) unconfirmed[view.queue]=gaps.map(({start,end})=>({start,end}));
           }
           const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
-          const backup=views.find(v=>(v.kind==='schedule' || (operator.id==='rivne' && v.reason==='not_published')) &&
-            ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind));
+          const backup=views.find(v=>v.sourceKind==='vinnytsia_copy' ||
+            (operator.id==='rivne' && v.reason==='not_published' && v.sourceKind==='outage_data_ua') ||
+            (v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind)));
+          const showTime=backup && (operator.id==='rivne' || ['svitlyachok','vinnytsia_copy'].includes(backup.sourceKind));
           return jsonResponse({...identity,queues,reasons,expiresAt,
             ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{}),
-            ...(backup && (backup.sourceKind==='svitlyachok'||operator.id==='rivne')?{checkedAt:backup.checkedAt}:{})});
+            ...(showTime?{checkedAt:backup.checkedAt}:{})});
         }
         const view=scheduleFor(queue);
         if (!web) {

@@ -12,6 +12,7 @@ import { collectPoweron } from './poweron.mjs';
 import { collectRivne, rivneSource, rivneBackup, varashCity } from './rivne.mjs';
 import { collectPrykarpattia, prykarpattiaSource } from './prykarpattia.mjs';
 import { collectKharkiv, kharkivSource } from './kharkiv.mjs';
+import { collectVinnytsia, vinnytsiaSource, budeSource, gpvSource } from './vinnytsia.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
@@ -28,6 +29,7 @@ export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+
 
 // A registry entry is evidence for review, never permission to fetch a URL.
 const alternateSources=new Map([
+  ['vinnytsia',budeSource],
   ['rivne',rivneBackup],
   ['chernivtsi',chernivtsiBackup],
   ['poltava',poltavaBackup],
@@ -59,6 +61,11 @@ const adapters={
     queues:QUEUES, regions:['UA61'], links:[ternopilSource], collect:collectTernopil,
     maxRequests:ternopilRequests, addressUrl:ternopilSource,
     notice:'Для підчерг із позначкою #Пд перевірте графік за адресою в оператора'
+  },
+  vinnytsia:{
+    queues:QUEUES, regions:['UA05'], links:[vinnytsiaSource,budeSource,gpvSource],
+    collect:collectVinnytsia, maxRequests:2, addressUrl:vinnytsiaSource,
+    notice:'Показуємо лише години, які збігаються у «Буде світло» та ГПВ-UA'
   },
   rivne:{
     queues:QUEUES, regions:['UA56'], excludedPlaces:[varashCity], links:[rivneSource,rivneBackup],

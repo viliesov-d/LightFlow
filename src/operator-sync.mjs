@@ -5,7 +5,7 @@ import { classifySyncError } from './source-text.mjs';
 
 export const CHECKS='checks:operators:v2';
 const ttl={expirationTtl:604800};
-const isCopy=row=>row.sourceKind==='outage_data_ua' || row.sourceKind==='svitlyachok';
+const isCopy=row=>['outage_data_ua','svitlyachok','vinnytsia_copy'].includes(row.sourceKind);
 
 // Preserve the existing Cherkasy key and its top-level 1.1 record for rollback.
 export const dayKey=(id,date)=>id==='cherkasy'
@@ -38,8 +38,11 @@ function normalize(row,previous,operator,date,queue) {
   if (row.operator!==operator.id || !trustedSource(operator,row.sourceUrl)) return unknown('invalid_data');
   // The independent copy may predate a direct observation or be served
   // several times. Never roll back a newer table or reset the copy's age.
-  if (isCopy(row) && previous?.sourceUrl &&
-      Date.parse(previous.checkedAt)>=Date.parse(row.checkedAt)) return previous;
+  if (isCopy(row) && previous?.sourceUrl) {
+    const delta=Date.parse(row.checkedAt)-Date.parse(previous.checkedAt);
+    // Either copy can change while the older of the two timestamps stays fixed.
+    if (row.sourceKind==='vinnytsia_copy' ? delta<0 && row.kind==='schedule' : delta<=0) return previous;
+  }
   const source={sourceUrl:row.sourceUrl,sourceKind:row.sourceKind??'official',
     publishedAtLocal:row.publishedAtLocal??null};
   if (row.reason==='article_unavailable' && previous?.sourceUrl===row.sourceUrl &&

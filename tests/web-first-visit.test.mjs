@@ -77,7 +77,8 @@ test('the region filter below search puts connected regions first, sorted in Ukr
   const firstUpcoming=rows.findIndex(row=>row.className==='upcoming');
   const live=rows.slice(0,firstUpcoming), upcoming=rows.slice(firstUpcoming);
   assert.ok(live.some(row=>row.value==='UA23'));
-  assert.ok(upcoming.some(row=>row.value==='UA05'));
+  assert.ok(live.some(row=>row.value==='UA05'));
+  assert.ok(upcoming.some(row=>row.value==='UA59'));
   assert.ok(upcoming.every(row=>row.children[0]?.textContent==='Скоро буде доступно'));
   for (const group of [live,upcoming]) {
     const names=group.map(row=>row.textContent.replace(/^м\. /,''));
@@ -273,9 +274,25 @@ test('an empty Zakarpattia index is not a day without outages',async()=>{
   assert.equal(site.element('queue-rows').children.length,0);
 });
 
+test('Vinnytsia keeps queues separate and labels unconfirmed copies with their check time',async()=>{
+  for (const place of ['UA05020030010063857','UA05060050010030599','UA05040030010071792','UA05120170010081140']) {
+    const site=await open({place,operator:'cherkasy',queue:'1.1'});
+    assert.ok(site.calls.at(-1).includes('operator=vinnytsia&queue=all'));
+    assert.equal(site.element('queue-select').children.length,13);
+    assert.equal(site.element('address-source').href,'https://disconnection.voe.com.ua/');
+  }
+  const overview={operator:'vinnytsia',queue:'2.1',date:'2026-12-19',kind:'unknown',reason:'new_revision_not_verified',
+    sourceUrl:'https://budesvitlo.com.ua/grafik/vinnytska',checkedAt:'2026-12-19T07:04:00Z'};
+  const site=await open({place:'UA05020030010063857',operator:'vinnytsia',queue:'2.1',overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(site.element('empty-title').textContent,'Графік не підтверджено');
+  assert.equal(site.element('updated').textContent,'Перевірено 09:04');
+  assert.equal(site.element('source-name').textContent,'Неофіційна копія · Буде світло');
+});
+
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
-  const site=await open({preview:true,place:'UA05020030010063857',queue:'1.1'});
-  assert.equal(site.element('place-name').textContent,'Вінниця');
+  const site=await open({preview:true,place:'UA59080270010036634',queue:'1.1'});
+  assert.equal(site.element('place-name').textContent,'Суми');
   assert.equal(site.element('no-coverage').hidden,false);
   for(const id of ['schedule','queue-field','address-panel','site-footer']) assert.ok(site.element(id).hidden);
   site.tick();

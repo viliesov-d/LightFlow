@@ -12,12 +12,12 @@
       "name": "Вінницяобленерго",
       "regions": ["UA05"],
       "territory": "Вінницька область",
-      "url": "https://www.voe.com.ua/disconnection/detailed",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "url": "https://disconnection.voe.com.ua/",
+      "schedule": "daily",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "volyn",

@@ -607,6 +607,9 @@ export const pickerScript = String.raw`
     message(el('place-info'),[info,operator?.notice].filter(Boolean).join(' · '));
   }
 
+  function missingCopyMessage() {
+    return 'У копіях ще немає графіка на '+(tomorrow?'завтра':'сьогодні');
+  }
   function showOverview(data) {
     const rows = el('queue-rows');
     rows.replaceChildren();
@@ -619,6 +622,7 @@ export const pickerScript = String.raw`
     if (queues.length && queues.every(q=>!Array.isArray(data.queues[q]))) {
       const all=reason=>queues.every(q=>data.reasons?.[q]===reason);
       const status=all('suspended') ? 'Дію графіка призупинено'
+        : operator.id==='vinnytsia' && all('not_published') ? missingCopyMessage()
         : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
         : all('not_published') && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
         : 'Не вдалося підтвердити графік. Спробуйте оновити пізніше.';
