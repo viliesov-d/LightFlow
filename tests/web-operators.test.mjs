@@ -180,15 +180,27 @@ test('daily sync models bounded requests, KV writes and freshness without live t
   assert.equal(pair.schedules,6);
   assert.equal(pair.history,6);
   assert.equal(pair.maxAgeMinutes,4);
-  const current=await simulate(operators.length);
+  const current=await simulate(operators.length,operators);
   assert.equal(current.maxAgeMinutes,4);
-  assert.equal(current.peakRequests,48);
+  assert.equal(current.peakRequests,operators.reduce((sum,op)=>sum+(op.maxRequests??4),0));
+  assert.ok(current.peakRequests<=48);
   assert.ok(current.writes+32<1000);
   const expanded=await simulate(30);
   assert.ok(expanded.writes<1000);
   assert.equal(expanded.maxAgeMinutes,12);
   assert.equal(expanded.peakRequests,40);
   assert.equal(expanded.schedules,30*3);
+});
+test('a one-request adapter cannot spend the budget of another operator',async()=>{
+  let count=0;
+  const limited={...fixture('limited','10:00','2.3'),maxRequests:1,async collect({fetcher}){
+    await fetcher('https://limited.example/');
+    await fetcher('https://limited.example/');
+    return [];
+  }};
+  const reports=await syncOperators({SCHEDULES:new Store()},{at:time,operators:[limited],fetcher:()=>count++});
+  assert.equal(count,1);
+  assert.equal(reports.limited[0].outcome,'source_error');
 });
 test('a delayed KV replica cannot refresh superseded intervals',async()=>{
   const {a,sync,env,get}=setup();

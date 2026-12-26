@@ -53,12 +53,12 @@ const adapters={
   },
   zhytomyr:{
     queues:QUEUES,directory:zhytomyrDirectory,regions:['UA18'],links:[zhytomyrSource],
-    collect:collectZhytomyr,addressLookup:lookupZhytomyr,
+    collect:collectZhytomyr,maxRequests:1,addressLookup:lookupZhytomyr,
     notice:'Можливі додаткові мережеві обмеження'
   },
   cek:{
     queues:QUEUES, directory:cekDirectory, regions:['UA12'],
-    links:[cekSource], collect:collectCek, addressLookup:lookupCek
+    links:[cekSource], collect:collectCek, maxRequests:1, addressLookup:lookupCek
   },
   cherkasy:{
     queues:QUEUES, directory, regions:['UA71'],

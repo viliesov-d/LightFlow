@@ -107,8 +107,8 @@ async function saveDay(kv,operator,date,rows,checks,now) {
   return report;
 }
 
-// 12 adapters × 4 external requests leaves two spare on Workers Free.
-// Larger sets rotate across four-minute slots, with three collectors in flight.
+// Reserve four calls unless the adapter has a tighter enforced cap.
+const requestLimit=op=>op.maxRequests??4;
 export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=activeOperators}={}) {
   const kv=env?.SCHEDULES;
   if (!kv) throw Error('Missing Cloudflare KV binding SCHEDULES');
@@ -118,7 +118,9 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
   const prior=await kv.get(CHECKS,'json');
   const checks=Object.fromEntries(Object.entries(prior??{}).filter(([key])=>keys.has(key)));
   const reports={};
-  const rounds=Math.max(1,Math.ceil(operators.length/12));
+  const budget=operators.reduce((sum,op)=>sum+requestLimit(op),0);
+  // Above 48 requests, rotate batches of at most 12 as before.
+  const rounds=budget<=48 ? 1 : Math.ceil(operators.length/12);
   const slot=Math.floor(at.getTime()/240000)%rounds;
   const due=operators.filter((_,index)=>index%rounds===slot);
   // Share an iterator so one slow request only holds its own slot.
@@ -129,7 +131,7 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
       let rows;
       try {
         rows=await operator.collect({at,dates,kv,fetcher:(url,opts)=>{
-          if (++calls>4) throw Error('Source request limit');
+          if (++calls>requestLimit(operator)) throw Error('Source request limit');
           return fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
         }});
       } catch (error) {
