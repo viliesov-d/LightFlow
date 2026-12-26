@@ -151,7 +151,7 @@ ${catalogLoading}
         <div class="status" id="status-card">
           <svg class="icon" aria-hidden="true"><use id="status-icon" href="#bulb"/></svg>
           <div id="dial-current"></div>
-          <div id="status">Підчерга <span id="dial-queue"></span></div>
+          <div id="status"><span id="dial-label">Підчерга</span> <span id="dial-queue"></span></div>
           <span id="current-state" class="sr-only" role="status"></span>
         </div>
       </div>
@@ -374,7 +374,7 @@ ${catalogLoading}
         x:label.x,y:label.y,class:h%6?'dial-hour':'dial-hour major'
       },String(h).padStart(2,'0')));
     }
-    el('dial').setAttribute('aria-label','Круговий графік на '+el('day').textContent+', підчерга '+data.queue);
+    el('dial').setAttribute('aria-label','Круговий графік на '+el('day').textContent+', '+el('dial-label').textContent.toLowerCase()+' '+data.queue);
     el('dial-queue').textContent=data.queue;
     el('dial-queue').hidden=tomorrow;
     el('dial-hand').style.display=tomorrow?'none':'';

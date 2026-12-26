@@ -8,6 +8,7 @@ import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
+import { collectChernivtsi, chernivtsiSource, chernivtsiGroups } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
 import { collectZaporizhzhia, zaporizhzhiaSource } from './zaporizhzhia.mjs';
 import { collectCek, cekSource } from './dnipro.mjs';
@@ -33,6 +34,10 @@ const adapters={
     links:[network.source,alternateSources.get(network.id)].filter(Boolean),
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
+  chernivtsi:{
+    queues:chernivtsiGroups, regions:['UA73'], links:[chernivtsiSource],
+    collect:collectChernivtsi, maxRequests:1, addressUrl:'https://oblenergo.cv.ua/shutdowns-search/'
+  },
   khmelnytskyi:{
     queues:QUEUES, regions:['UA68'], links:[khmelnytskyiSource],
     collect:collectKhmelnytskyi, maxRequests:1, addressUrl:'https://hoe.com.ua/shutdown/queue'
@@ -85,8 +90,8 @@ export function trustedSource(operator,url) {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
     if (url===alternateSources.get(operator.id)) return true;
-    if (operator.id.startsWith('dtek-') || ['kirovohrad','zhytomyr','cek','poltava','lviv','mykolaiv','zaporizhzhia','khmelnytskyi'].includes(operator.id)) return url===operator.source;
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
+    if (Object.hasOwn(adapters,operator.id)) return url===operator.source;
     return operator.links.some(prefix=>url.startsWith(prefix));
   } catch { return false; }
 }

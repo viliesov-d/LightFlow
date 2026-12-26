@@ -174,6 +174,20 @@ test('Khmelnytskyi has its own queue finder and ignores a selection from another
   assert.match(site.calls.at(-1),/operator=khmelnytskyi&queue=all/);
 });
 
+test('Chernivtsi uses group numbers and never silently converts a 1.1 subqueue',async()=>{
+  const place='UA73060610010033137',operator='chernivtsi';
+  const overview={operator,date:'2026-12-19',queues:{'1':[]}};
+  const site=await open({place,operator,queue:'1.1',overview});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(site.element('queue-label').textContent,'Група');
+  assert.equal(site.element('queue-select').children.at(-1).value,'12');
+  assert.equal(site.element('address-source').href,'https://oblenergo.cv.ua/shutdowns-search/');
+  assert.match(site.calls.at(-1),/operator=chernivtsi&queue=all/);
+  assert.match(site.element('overview-info').textContent,/МЗ/);
+  const saved=await open({place,operator,queue:'12'});
+  assert.match(saved.calls.at(-1),/operator=chernivtsi&queue=12&/);
+});
+
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
   const site=await open({preview:true,place:'UA07080170010083384',queue:'1.1'});
   assert.equal(site.element('place-name').textContent,'Луцьк');

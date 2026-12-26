@@ -48,7 +48,7 @@ export const pickerMarkup = `
       <span id="edit-place">Змінити</span>
     </button>
     <div class="queue-field" id="queue-field">
-      <label for="queue-select">Підчерга</label>
+      <label id="queue-label" for="queue-select">Підчерга</label>
       <span id="queue-value" aria-hidden="true"></span>
       <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
       <select id="queue-select"></select>
@@ -506,8 +506,11 @@ export const pickerScript = String.raw`
     el('street-search').disabled = false;
     el('street-search').placeholder = 'Вулиця';
     const options = queues.map(q=>new Option(q,q));
+    const label = operator?.id==='chernivtsi' ? 'Група' : 'Підчерга';
+    el('queue-label').textContent = label;
+    el('dial-label').textContent = label;
     if (place && (queues.length>1 || data?.note)) {
-      const prompt = new Option('Підчерга','');
+      const prompt = new Option(label,'');
       prompt.disabled = true;
       options.unshift(prompt);
     }
@@ -554,8 +557,10 @@ export const pickerScript = String.raw`
       message(el('overview-info'),status);
       return;
     }
-    const mykolaiv=operator.id==='mykolaiv';
-    message(el('overview-info'),mykolaiv
+    const possible=operator.id==='mykolaiv' || operator.id==='chernivtsi';
+    message(el('overview-info'),operator.id==='chernivtsi'
+      ? 'Оберіть групу, щоб побачити також час можливого відключення (МЗ у графіку оператора).'
+      : possible
       ? 'Тут показано прогнозовані й додаткові відключення. Оберіть підчергу, щоб побачити можливі відключення та перемикання.' : '');
     const suggested = suggestionsFor(place);
     for (const q of [...suggested,...queues.filter(x=>!suggested.includes(x))]) {
@@ -565,7 +570,7 @@ export const pickerScript = String.raw`
       const outages = data.queues[q];
       const gaps = data.unconfirmed?.[q] ?? [];
       if (!Array.isArray(outages)) times.textContent = data.reasons?.[q]==='suspended'?'Дію графіка призупинено':'Графік не підтверджено';
-      else if (!outages.length && !gaps.length) times.textContent = mykolaiv?'Без планових відключень':'Без відключень';
+      else if (!outages.length && !gaps.length) times.textContent = possible?'Без планових відключень':'Без відключень';
       else {
         const spans = gaps.length ? [...outages,...gaps].sort((a,b)=>minute(a.start)-minute(b.start)) : outages;
         for (const span of spans) {
@@ -607,7 +612,8 @@ export const pickerScript = String.raw`
     el('compare-again').hidden = !place || !selectedQueue || queuesFor(place).length===1;
     el('queue-overview').hidden = !!selectedQueue;
     el('queue-rows').replaceChildren();
-    el('overview-title').textContent = placeData(place)?.queues && !manual ? 'Відключення' : 'Підчерги оператора';
+    el('overview-title').textContent = operator?.id==='chernivtsi' ? 'Групи оператора'
+      : placeData(place)?.queues && !manual ? 'Відключення' : 'Підчерги оператора';
     message(el('overview-info'),'Оновлюємо…');
     el('dial-queue').textContent = selectedQueue;
   }
