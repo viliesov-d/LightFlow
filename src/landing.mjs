@@ -4,6 +4,7 @@ import { styles, countryStyles } from './web-theme.mjs';
 import { browserOperators, catalogURL } from './web-directory.mjs';
 import { operators as liveOperators } from './operators.mjs';
 import { nationalSearch } from './ukraine-search.mjs';
+import { panelMarkup, panelStyles, panelScript } from './source-panel.mjs';
 
 export const countdownScript = String.raw`
   const minute = clock => Number(clock.slice(0,2))*60 + Number(clock.slice(3,5));
@@ -93,7 +94,7 @@ function renderLanding(preview,operators=liveOperators) {
   <link rel="preload" href="${catalogURL}" as="fetch" crossorigin="anonymous">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8'/%3E%3Cpath fill='%23ffda52' d='M17 3H28L18 15H29L8 33L14 19H4Z'/%3E%3C/svg%3E">
   <title>LightFlow — ${preview?'Населені пункти України':'години відключень'}</title>
-  <style>${styles}${countryStyles}</style>
+  <style>${styles}${countryStyles}${panelStyles}</style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -175,6 +176,7 @@ ${catalogLoading}
     </section>
   </section>
   <footer id="site-footer">
+    ${panelMarkup}
     <a id="source-link" href="" rel="noopener noreferrer" target="_blank">
       <span id="source-name"></span>
       <svg class="icon" aria-hidden="true"><use href="#external"/></svg>
@@ -234,6 +236,7 @@ ${catalogLoading}
   let expiresAt=0;
 
   function clearUnknown(message) {
+    hideChoices();
     activeSchedule=null;
     expiresAt=0;
     followingDay=undefined;
@@ -265,7 +268,8 @@ ${catalogLoading}
     possible_off:{css:'possible',icon:'#possible',label:'Можливе відключення',note:'Можливе відключення'}
   };
   function validate(data, future=tomorrow) {
-    if(!(Date.parse(data.expiresAt)>Date.now()) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : Object.hasOwn(states,data.state)))return false;
+    const stale=data.trust==='stale' && data.caution && !future && data.date===kyivDate();
+    if((!stale && !(Date.parse(data.expiresAt)>Date.now())) || data.kind!=='schedule' || !(future ? data.state==='future_schedule' : Object.hasOwn(states,data.state)))return false;
     if(!Array.isArray(data.periods) || data.periods.length<1)return false;
     let cursor=0;
     for(const p of data.periods) {
@@ -294,9 +298,15 @@ ${catalogLoading}
     const url=scheduleURL(today.queue,date);
     let verified=null;
     try {
-      const response=await fetch(url,{cache:'no-store',signal:request.signal});
+      const response=await fetch(url,{cache:'no-store',headers:{'X-LightFlow-Sources':'1'},signal:request.signal});
       if(response.ok) {
-        const data=await response.json();
+        let data=await response.json();
+        if (data.choices) {
+          const next=data.choices[0];
+          if (next && ['official','matched'].includes(next.trust) &&
+              (next.sourceUrl===today.sourceUrl || (today.official && next.official)))
+            data={...data,...next};
+        }
         if(sameResponse(data,date) && data.queue===today.queue && validate(data,true))verified=data;
       }
     } catch { /* Keep today's verified intervals if tomorrow is unavailable. */ }
@@ -374,10 +384,11 @@ ${catalogLoading}
     }
     el('dial').setAttribute('aria-label','Круговий графік на '+el('day').textContent+', '+el('dial-label').textContent.toLowerCase()+' '+data.queue);
     el('dial-queue').textContent=data.queue;
-    el('dial-queue').hidden=tomorrow;
-    el('dial-hand').style.display=tomorrow?'none':'';
-    el('change').hidden=tomorrow;
-    if(tomorrow) {
+    const staticDial=tomorrow || !!data.caution;
+    el('dial-queue').hidden=staticDial;
+    el('dial-hand').style.display=staticDial?'none':'';
+    el('change').hidden=staticDial;
+    if(staticDial) {
       el('status-card').className='status';
       el('status-icon').setAttribute('href','#calendar');
       el('dial-current').textContent=data.queue;
@@ -404,7 +415,7 @@ ${catalogLoading}
       load();
       return;
     }
-    if(!activeSchedule || tomorrow)return;
+    if(!activeSchedule || tomorrow || activeSchedule.caution)return;
     const seconds=kyivSeconds();
     const minuteNow=seconds/60;
     const interval=activeSchedule.periods.find(p=>
@@ -450,7 +461,7 @@ ${catalogLoading}
       time.append(span.start,makeNode('span','range-dash','–'),span.end);
       const detail=makeNode('span','duration',state.note||formatLength(duration));
       if (state.note) detail.setAttribute('aria-hidden','true');
-      item.append(icon,makeNode('span','sr-only',state.label),time,detail);
+      item.append(icon,makeNode('span','sr-only',(data.caution?'Орієнтовно. ':'')+state.label),time,detail);
       list.append(item);
     }
     drawDial(data);
@@ -468,6 +479,7 @@ ${catalogLoading}
   }
   ${catalogBoot}
   const storagePrefix = '${preview?"lightflow.ukraine.":"lightflow."}';
+  ${panelScript}
   const providers=${JSON.stringify(providers).replace(/</g,'\\u003c')};
   let pending=null;
   ${pickerScript}
@@ -481,13 +493,19 @@ ${catalogLoading}
     if(date!==el('day').dateTime)resetDisplay();
     const url=scheduleURL(selectedQueue||'all',date);
     try {
-      const response=await fetch(url,{cache:'no-store',signal:request.signal});
+      const response=await fetch(url,{cache:'no-store',headers:{'X-LightFlow-Sources':'1'},signal:request.signal});
       if(!response.ok)throw Error();
       const data=await response.json();
       if(request!==pending || date!==scheduleDate())return;
       if(!sameResponse(data,date))throw Error();
       expiresAt=Date.parse(data.expiresAt)||0;
-      if(!selectedQueue) { showSource(data.sourceUrl); showChecked(data); showOverview(data); return; }
+      if(!selectedQueue) {
+        if (data.sharedSource) showChoices(data);
+        else { hideChoices(); showSource(data.sourceUrl); showChecked(data); }
+        showOverview(data);
+        return;
+      }
+      if (data.choices?.length && data.queue===selectedQueue) { showChoices(data); return; }
       if(data.date!==date || data.queue!==selectedQueue || !validate(data)) {
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :
@@ -508,10 +526,11 @@ ${catalogLoading}
         }
         return;
       }
+      hideChoices();
       show(data);
     } catch {
       if(request!==pending)return;
-      if(!selectedQueue)showOverview(null);
+      if(!selectedQueue) { hideChoices(); showOverview(null); }
       else clearUnknown('Не вдалося оновити графік');
     } finally {
       if(request===pending)el('reload').disabled=false;

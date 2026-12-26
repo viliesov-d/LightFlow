@@ -69,7 +69,18 @@ function sameContent(a,b) {
     JSON.stringify(a.unconfirmed)===JSON.stringify(b.unconfirmed);
 }
 
-async function saveDay(kv,operator,date,rows,checks,now) {
+// The daily tables are small and self-contained. Keep each with its original
+// time in the shared receipt, even when the strict schedule hasn't changed.
+function mergeCopies(current,previous=[]) {
+  const copies=new Map(previous.map(c=>[c.sourceKind,{...c,stale:true}]));
+  for (const c of current) {
+    const prior=copies.get(c.sourceKind);
+    if (!prior || c.checkedAt>=prior.checkedAt) copies.set(c.sourceKind,c);
+  }
+  return [...copies.values()];
+}
+
+async function saveDay(kv,operator,date,rows,checks,now,sources) {
   const key=dayKey(operator.id,date);
   const stored=await kv.get(key,'json');
   const byQueue={},times={};
@@ -108,7 +119,8 @@ async function saveDay(kv,operator,date,rows,checks,now) {
       await kv.put(version,value,{expirationTtl:2592000});
     }
   }
-  checks[key]={snapshot,savedAt,times};
+  const copies=sources && mergeCopies(sources,checks[key]?.copies);
+  checks[key]={snapshot,savedAt,times,...(copies?{copies}:{})};
   return report;
 }
 
@@ -140,9 +152,9 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
   async function runSlot() {
     for (const operator of pending) {
       let calls=0;
-      let rows;
+      let rows,sources;
       try {
-        rows=await operator.collect({at,dates,kv,fetcher:(url,opts)=>{
+        rows=await operator.collect({at,dates,kv,onSources:tables=>{sources=tables;},fetcher:(url,opts)=>{
           if (++calls>requestLimit(operator)) throw Error('Source request limit');
           return fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
         }});
@@ -153,7 +165,7 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
       }
       try {
         const report=[];
-        for (const date of dates) report.push(await saveDay(kv,operator,date,rows,checks,at.toISOString()));
+        for (const date of dates) report.push(await saveDay(kv,operator,date,rows,checks,at.toISOString(),sources?.[date]));
         reports[operator.id]=report;
       } catch(error) {
         reports[operator.id]=dates.map(date=>({date,outcome:'source_error',reason:classifySyncError(error)}));

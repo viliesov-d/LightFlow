@@ -642,7 +642,8 @@ export const pickerScript = String.raw`
       const outages = data.queues[q];
       const gaps = data.unconfirmed?.[q] ?? [];
       if (!Array.isArray(outages)) times.textContent = data.reasons?.[q]==='suspended'?'Дію графіка призупинено':'Графік не підтверджено';
-      else if (!outages.length && !gaps.length) times.textContent = possible?'Без планових відключень':'Без відключень';
+      else if (data.trust?.[q]==='conflict') times.textContent='Вибрати джерело →';
+      else if (!outages.length && !gaps.length) times.textContent = data.trust?.[q]?'Відключень не вказано':possible?'Без планових відключень':'Без відключень';
       else {
         const spans = gaps.length ? [...outages,...gaps].sort((a,b)=>minute(a.start)-minute(b.start)) : outages;
         for (const span of spans) {
@@ -650,6 +651,7 @@ export const pickerScript = String.raw`
           times.append(makeNode('span',gap?'unconfirmed':'',span.start+'–'+span.end+(gap?' · немає даних':'')));
         }
       }
+      if (!data.sharedSource && data.trust?.[q]) times.append(makeNode('small','trust-caption',trustNames[data.trust[q]]));
       row.append(makeNode('strong','',q),times);
       row.addEventListener('click',()=>{
         chooseQueue(q);

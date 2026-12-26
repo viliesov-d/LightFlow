@@ -45,6 +45,56 @@ function fixture() {
   return {a,b,fetcher,collect:()=>collectVinnytsia({at,dates,fetcher})};
 }
 
+test('sync keeps valid independent copies without overriding the strict collector',async()=>{
+  const {fetcher,a,b,collect}=fixture();
+  a.days[0].q['1.1']='1'.repeat(48);
+  a.days[0].q['1.2']='1'.repeat(47);
+  b.region.health={status:'error',reason:'blocked',attemptedAt:stamp(-3),succeededAt:stamp(-41),stale:true};
+  await assert.rejects(collect);
+  let copies;
+  const onSources=tables=>{copies=tables[dates[0]];};
+  await assert.rejects(collectVinnytsia({dates,at,fetcher,onSources}));
+  assert.equal(Object.keys(copies[0].queues).length,11);
+  assert.deepEqual(copies[0].queues['1.1'],[]);
+  assert.ok(copies[1].stale && copies[1].checkedAt===stamp(-41));
+  await assert.rejects(collectVinnytsia({dates,at,onSources,fetcher:url=>url===gpvSource?Promise.reject(Error('offline')):fetcher(url)}));
+  assert.deepEqual(copies.map(c=>c.sourceKind),['bude']);
+});
+
+test('one failed site preserves the other on the web without promoting it in legacy responses',async()=>{
+  const {fetcher}=fixture();
+  const kv=new Map();
+  const env={SCHEDULES:{
+    get:async key=>Array.isArray(key)?new Map(key.map(k=>[k,kv.get(k)])):kv.get(key),
+    put:async(k,v)=>kv.set(k,JSON.parse(v))
+  }};
+  const worker=createWorker({operators:[operator],now:()=>at});
+  async function get(queue,web=true,date=dates[0]) {
+    const url='https://local.test/api/v2/schedule?operator=vinnytsia&queue='+queue+'&date='+date;
+    const response=await worker.fetch(new Request(url,{headers:web?{'X-LightFlow-Sources':'1'}:{}}),env);
+    assert.equal(response.status,200);
+    return response.json();
+  }
+  let calls=0;
+  await syncOperators(env,{operators:[operator],at,fetcher:async url=>{
+    calls++;
+    return url===gpvSource?new Response(null,{status:503}):fetcher(url);
+  }});
+  assert.equal(calls,2);
+  assert.equal((await get('1.1',false)).kind,'unknown');
+  const overview=await get('all');
+  assert.equal(overview.sharedSource.trust,'single');
+  assert.equal(overview.sharedSource.checkedAt,stamp(-3));
+  assert.equal((await get('1.1')).choices[0].sourceUrl,budeSource);
+  assert.equal((await get('1.1',true,dates[1])).reason,'not_published');
+  await syncOperators(env,{operators:[operator],at,fetcher:async()=>new Response(null,{status:503})});
+  const last=(await get('1.1')).choices[0];
+  assert.equal(last.trust,'stale');
+  assert.equal(last.checkedAt,stamp(-3));
+  assert.equal(last.expiresAt,null);
+  assert.equal((await get('1.1',true,dates[1])).kind,'unknown');
+});
+
 test('Vinnytsia compares the entire day, preserving midnight and the older check time',async()=>{
   const rows=await fixture().collect();
   assert.equal(rows.length,24);
@@ -93,12 +143,13 @@ test('v2 withdraws a mismatch at the same timestamp and expires at exactly 20 mi
     put:async(k,v)=>kv.set(k,JSON.parse(v))
   }};
   const sync=m=>syncOperators(env,{operators:[operator],at:new Date(stamp(m)),fetcher});
-  async function view(queue,m=0) {
+  async function view(queue,m=0,web=false) {
     const worker=createWorker({operators:[operator],now:()=>new Date(stamp(m))});
     const url='https://local.test/api/v2/schedule?operator=vinnytsia&queue='+queue+'&date='+dates[0];
-    return (await worker.fetch(new Request(url),env)).json();
+    return (await worker.fetch(new Request(url,{headers:web?{'X-LightFlow-Sources':'1'}:{}}),env)).json();
   }
   await sync(0);
+  assert.equal((await view('1.1',0,true)).choices[0].trust,'matched');
   const all=await view('all');
   assert.equal(all.checkedAt,stamp(-5));
   assert.equal(all.sourceUrl,budeSource);
@@ -108,9 +159,16 @@ test('v2 withdraws a mismatch at the same timestamp and expires at exactly 20 mi
   await sync(2);
   assert.equal((await view('1.2',2)).reason,'new_revision_not_verified');
   assert.equal((await view('all',2)).queues['1.2'],null);
+  assert.equal((await view('all',2,true)).trust['1.2'],'conflict');
+  const conflict=await view('1.2',2,true);
+  assert.deepEqual(conflict.choices.map(c=>c.sourceKind),['bude','gpv']);
+  assert.deepEqual(conflict.choices[0].outages,[]);
+  assert.deepEqual(conflict.choices[1].outages,[{start:'23:00',end:'24:00'}]);
   q['1.2']=q['1.1'];
   await sync(3);
   assert.equal((await view('1.2',14)).kind,'schedule');
   assert.equal((await view('1.2',15)).reason,'stale');
   assert.equal((await view('all',15)).queues['1.2'],null);
+  assert.equal((await view('1.2',15,true)).choices[0].trust,'single');
+  assert.equal((await view('1.2',17,true)).choices[0].trust,'stale');
 });

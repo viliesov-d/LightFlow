@@ -64,8 +64,7 @@ const adapters={
   },
   vinnytsia:{
     queues:QUEUES, regions:['UA05'], links:[vinnytsiaSource,budeSource,gpvSource],
-    collect:collectVinnytsia, maxRequests:2, addressUrl:vinnytsiaSource,
-    notice:'Показуємо лише години, які збігаються у «Буде світло» та ГПВ-UA'
+    collect:collectVinnytsia, maxRequests:2, addressUrl:vinnytsiaSource
   },
   rivne:{
     queues:QUEUES, regions:['UA56'], excludedPlaces:[varashCity], links:[rivneSource,rivneBackup],

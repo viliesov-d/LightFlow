@@ -8,6 +8,7 @@ import { operators as liveOperators, QUEUES } from './operators.mjs';
 import { CHECKS, dayKey, readRecord, syncOperators } from './operator-sync.mjs';
 import { kyivClock, tomorrowOf, FRESH_FOR_MS } from './kyiv-clock.mjs';
 import { svitlyachokLifetime } from './chernivtsi.mjs';
+import { scheduleSources } from './source-choice.mjs';
 
 const lifetime=data=>data.sourceKind==='svitlyachok' ? svitlyachokLifetime : FRESH_FOR_MS;
 
@@ -182,8 +183,17 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         const key=dayKey(operator.id,date);
         const values=await env.SCHEDULES.get([key,CHECKS],'json');
         const stored=values.get(key), check=values.get(CHECKS)?.[key];
+        const withSources=web && request.headers.get('X-LightFlow-Sources')==='1';
+        const sourcesFor=q=>scheduleSources(operator,check?.copies,readRecord(stored,check,operator,date,q),date,q,at);
         const scheduleFor=q=>{
           const record=readRecord(stored,check,operator,date,q);
+          if (withSources && operator.id==='vinnytsia' && check?.copies) {
+            const missing=check.copies.find(c=>c.unpublished && !c.stale);
+            const age=at-Date.parse(missing?.checkedAt);
+            if (age>=0 && age<FRESH_FOR_MS)
+              return viewSchedule({date,queue:q,kind:'unknown',reason:'not_published',sourceKind:'vinnytsia_copy',
+                sourceUrl:operator.links[1],checkedAt:missing.checkedAt},date,at,q,operator.id);
+          }
           return viewSchedule(record,date,at,q,operator.id);
         };
         const identity={operator:operator.id,operatorName:operator.name,date};
@@ -194,17 +204,36 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           const queues=Object.fromEntries(views.map(v=>[v.queue,v.outages]));
           if (!web) return jsonResponse({date,queues});
           const reasons=Object.fromEntries(views.map(v=>[v.queue,v.reason]));
+          const trust={},deadlines=[],summaries=[];
+          if (withSources) for (const q of operator.queues) {
+            const result=sourcesFor(q);
+            if (!result) continue;
+            const first=result.choices[0];
+            if (result.choices.length===1) {
+              const {name,trust,refs,checkedAt,stale}=first;
+              summaries.push({name,trust,refs,checkedAt,stale});
+            }
+            if (result.expiresAt) deadlines.push(result.expiresAt);
+            if (first.trust==='official' && result.choices.length===1) continue;
+            trust[q]=result.choices.length>1?'conflict':first.trust;
+            queues[q]=first.outages;
+            reasons[q]=null;
+          }
           const unconfirmed={};
           for (const view of views) {
             const gaps=view.periods?.filter(p=>p.state==='unconfirmed');
             if (gaps?.length) unconfirmed[view.queue]=gaps.map(({start,end})=>({start,end}));
           }
-          const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
+          const expiresAt=views.map(expiry).concat(deadlines).filter(Boolean).sort()[0]??null;
           const backup=views.find(v=>v.sourceKind==='vinnytsia_copy' ||
             (operator.id==='rivne' && v.reason==='not_published' && v.sourceKind==='outage_data_ua') ||
             (v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind)));
           const showTime=backup && (operator.id==='rivne' || ['svitlyachok','vinnytsia_copy'].includes(backup.sourceKind));
+          const sharedSource=summaries.length===operator.queues.length &&
+            summaries.every(s=>JSON.stringify(s)===JSON.stringify(summaries[0])) ? summaries[0] : null;
           return jsonResponse({...identity,queues,reasons,expiresAt,
+            ...(sharedSource?{sharedSource}:{}),
+            ...(Object.keys(trust).length?{trust}:{}),
             ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{}),
             ...(showTime?{checkedAt:backup.checkedAt}:{})});
         }
@@ -215,6 +244,8 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         }
         // Midnight alone is never evidence of an actual change.
         if (view.nextChangeLocal==='24:00') view.nextChangeLocal=null;
+        const sources=withSources && sourcesFor(queue);
+        if (sources) return jsonResponse({...identity,queue,kind:'schedule',...sources});
         return jsonResponse({...view,...identity,expiresAt:expiry(view)});
       } catch (error) {
         console.error('LightFlow KV read failed', String(error));

@@ -121,5 +121,7 @@ test('no verified data still hides current schedule and does not claim power is 
   assert.match(html,/Графік поки недоступний/);
   assert.match(html,/data\.date!==date \|\| data\.queue!==selectedQueue \|\| !validate\(data\)/);
   assert.match(html,/el\('available'\)\.hidden=false/);
-  assert.match(html,/fetch\(url,\{cache:'no-store',signal:request.signal\}\)/);
+  assert.match(html,/fetch\(url,\{cache:'no-store',headers:\{'X-LightFlow-Sources':'1'\},signal:request\.signal\}\)/);
+  assert.ok(html.indexOf('id="source-panel"')>html.indexOf('id="site-footer"'));
+  assert.doesNotMatch(html,/id="lab"|scenario=|Тестова версія|демо · умовні години/i);
 });
