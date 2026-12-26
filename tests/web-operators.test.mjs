@@ -56,7 +56,7 @@ test('all regions have an explicit source status, only verified adapters are liv
   assert.deepEqual(new Set([...sources.operators.flatMap(r=>r.regions),...sources.uncovered]),new Set(regions));
   assert.ok(sources.operators.filter(r=>r.regions.includes('UA12')).length>=2);
   assert.equal(sources.operators.filter(r=>r.status==='active').length,operators.length);
-  assert.deepEqual(operators.map(o=>o.id).sort(),['cek','cherkasy','chernivtsi','dtek-dnipro','dtek-kyiv','dtek-kyiv-region','dtek-odesa','khmelnytskyi','kirovohrad','lviv','mykolaiv','poltava','zaporizhzhia','zhytomyr']);
+  assert.deepEqual(operators.map(o=>o.id).sort(),['cek','cherkasy','chernivtsi','dtek-dnipro','dtek-kyiv','dtek-kyiv-region','dtek-odesa','khmelnytskyi','kirovohrad','lviv','mykolaiv','poltava','ternopil','zaporizhzhia','zhytomyr']);
   assert.equal(operators.find(o=>o.id==='cherkasy').directory.asOf,'2026-12-16');
 });
 
@@ -185,6 +185,9 @@ test('daily sync models bounded requests, KV writes and freshness without live t
   assert.equal(current.peakRequests,operators.reduce((sum,op)=>sum+(op.maxRequests??4),0));
   assert.ok(current.peakRequests<=48);
   assert.ok(current.writes+32<1000);
+  const mixed=await simulate(24,[{maxRequests:8}]);
+  assert.ok(mixed.peakRequests<=48);
+  assert.equal(mixed.maxAgeMinutes,12);
   const expanded=await simulate(30);
   assert.ok(expanded.writes<1000);
   assert.equal(expanded.maxAgeMinutes,12);

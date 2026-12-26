@@ -7,6 +7,7 @@ import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 
 import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
+import { collectTernopil, ternopilRequests, ternopilSource } from './ternopil.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
@@ -32,6 +33,7 @@ const alternateSources=new Map([
 const adapters={
   ...Object.fromEntries(dtekNetworks.map(network=>[network.id,{
     queues:network.queues, regions:[network.region],
+    maxRequests:alternateSources.has(network.id)?3:2,
     links:[network.source,alternateSources.get(network.id)].filter(Boolean),
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
@@ -43,16 +45,24 @@ const adapters={
     queues:QUEUES, regions:['UA68'], links:[khmelnytskyiSource],
     collect:collectKhmelnytskyi, maxRequests:1, addressUrl:'https://hoe.com.ua/shutdown/queue'
   },
+  ternopil:{
+    queues:QUEUES, regions:['UA61'], links:[ternopilSource], collect:collectTernopil,
+    maxRequests:ternopilRequests, addressUrl:ternopilSource,
+    notice:'Для підчерг із позначкою #Пд перевірте графік за адресою в оператора'
+  },
   lviv:{
+    maxRequests:2,
     queues:QUEUES, regions:['UA46'], links:[lvivSource], collect:collectLviv,
     addressUrl:'https://poweron.loe.lviv.ua/shedule-off',
     notice:'Відновлення електропостачання може затриматися до години'
   },
   mykolaiv:{
+    maxRequests:3,
     queues:QUEUES, regions:['UA48'], links:[mykolaivSource], collect:collectMykolaiv,
     addressUrl:mykolaivSource, notice:'Для споживачів Атомсервісу діє інший графік'
   },
   zaporizhzhia:{
+    maxRequests:2,
     queues:QUEUES, regions:['UA2306'], links:[zaporizhzhiaSource],
     collect:opt=>collectZaporizhzhia({...opt,queues:QUEUES}), addressUrl:zaporizhzhiaSource,
     notice:'Час відключень уже враховує 30 хвилин на перемикання'
@@ -77,6 +87,7 @@ const adapters={
     collect:opt=>collectCherkasy({...opt,queues:QUEUES})
   },
   kirovohrad:{
+    maxRequests:2,
     queues:groups, directory:addressIndex, regions:['UA35'],
     links:[source], collect:collectKirovohrad, addressLookup
   }
