@@ -29,7 +29,7 @@ async function open({place, queue, operator, mapping, compiled, overview, search
   function element(id) {
     if (!nodes.has(id)) nodes.set(id,{
       hidden:true, classList:{toggle(){}}, add(){}, addEventListener(name,fn){this[name]=fn;},
-      children:[], append(...items){this.children.push(...items);}, setAttribute(name,value){this[name]=value;}, removeAttribute(){},
+      children:[], append(...items){this.children.push(...items.flatMap(item=>item.fragment ?? [item]));}, setAttribute(name,value){this[name]=value;}, removeAttribute(){},
       querySelector(){return this.children.find(item=>item['aria-pressed']==='true');}, focus(){},
       replaceChildren(...items){ this.children=items; }, dataset:{}
     });
@@ -38,6 +38,7 @@ async function open({place, queue, operator, mapping, compiled, overview, search
   const document = {
     getElementById:element,
     createElement:()=>element(Symbol()),
+    createDocumentFragment:()=>({fragment:[],append(item){this.fragment.push(item);}}),
     addEventListener(name,handle) { if (name==='visibilitychange') timers.push(handle); }
   };
   await (compiled ?? (preview ? previewScript : script)).runInNewContext({
@@ -65,6 +66,48 @@ test('the page starts with both screens hidden and an empty schedule until a loc
     site.tick();
     assert.deepEqual(site.calls,[catalogURL]);
   }
+});
+
+test('the region filter below search puts connected regions first, sorted in Ukrainian within each group',async()=>{
+  assert.ok(html.indexOf('id="settlement-search"')<html.indexOf('id="region-select"'));
+  const {element}=await open();
+  const [all,...rows]=element('region-list').children;
+  assert.equal(all.textContent,'Усі області');
+  assert.equal(rows.length,27);
+  const firstUpcoming=rows.findIndex(row=>row.className==='upcoming');
+  const live=rows.slice(0,firstUpcoming), upcoming=rows.slice(firstUpcoming);
+  assert.ok(live.some(row=>row.value==='UA23'));
+  assert.ok(upcoming.some(row=>row.value==='UA05'));
+  assert.ok(upcoming.every(row=>row.children[0]?.textContent==='Скоро буде доступно'));
+  for (const group of [live,upcoming]) {
+    const names=group.map(row=>row.textContent.replace(/^м\. /,''));
+    assert.deepEqual(names,[...names].sort((a,b)=>a.localeCompare(b,'uk')));
+  }
+  upcoming[0].click();
+  assert.equal(element('region-select').value,upcoming[0].value);
+  all.click();
+  assert.equal(element('region-select').value,'');
+});
+
+test('coverage follows the settlement code even within one region and Enter cannot save a pending place',async()=>{
+  const {element,calls,stored}=await open();
+  const input=element('settlement-search');
+  const results=element('settlement-select');
+  function search(value) {
+    input.value=value;
+    input.input();
+    return results.children;
+  }
+  const [cherkasy,chernivtsi,chernihiv]=search('Чер');
+  assert.ok(cherkasy.click && chernivtsi.click);
+  assert.equal(chernihiv['aria-disabled'],'true');
+  assert.equal(chernihiv.children.at(-1).textContent,'Скоро буде доступно');
+  element('region-select').value='UA23';
+  assert.ok(search('Запоріжжя')[0].click);
+  assert.equal(search('Мелітополь')[0]['aria-disabled'],'true');
+  input.keydown({key:'Enter',preventDefault(){}});
+  assert.equal(stored.get('lightflow.settlement'),undefined);
+  assert.deepEqual(calls,[catalogURL]);
 });
 
 test('choosing an overview row focuses the schedule and leaves the native selector alone',async()=>{

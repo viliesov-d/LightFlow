@@ -218,8 +218,7 @@ footer a { gap:4px }
 .location-content { width:min(100%,448px); margin:clamp(36px,calc(33svh - 120px),272px) auto 0; text-align:center }
 .locator { display:block; width:clamp(96px,15svh,128px); margin:0 auto 28px; color:var(--light) }
 #location-title { font-size:clamp(32px,7vw,44px); line-height:1.15; letter-spacing:-.048em; font-weight:600 }
-#region { color:var(--dim); margin:10px 0 28px; font-size:16px }
-.location-content .field { position:relative; text-align:left }
+.location-content .field { position:relative; text-align:left; margin-top:24px }
 .location-content .control { position:relative; border:1px solid #38383c; background:var(--surface); border-radius:16px }
 .location-content .control>.icon { left:18px; width:21px }
 .location-content .control:focus-within { border-color:var(--light) }
@@ -228,7 +227,26 @@ footer a { gap:4px }
 #settlement-search::placeholder { color:var(--dim); opacity:1 }
 #settlement-search:not(:placeholder-shown) { padding-right:46px }
 #settlement-clear { width:46px; right:0 }
-#settlement-select { left:-1px; width:calc(100% + 2px); max-height:clamp(168px,50svh - 148px,354px) }
+.location-content .options { position:relative; top:auto; width:100%; max-height:clamp(168px,50svh - 128px,328px); scrollbar-color:#49494e transparent; scrollbar-width:thin }
+#region { text-align:center }
+#region-select { color:#babac0; font-size:15px; margin:4px 0; padding-inline:10px; border-radius:10px }
+#region-select .icon { color:var(--light); width:16px }
+#region-select[aria-expanded=true],#region-select:hover { color:var(--ink) }
+#region-select[aria-expanded=true] .icon { transform:rotate(180deg) }
+#region-list button { display:flex; justify-content:space-between; flex-wrap:wrap; width:100%; min-height:49px; padding:10px 13px; border-radius:10px; text-align:left; gap:4px 8px }
+#region-list button:hover { background:#29292c }
+#region-list button:focus-visible { outline-offset:-2px }
+#region-list button[aria-pressed=true] { position:relative; background:#302c1e; color:var(--light); font-weight:550; padding-right:41px }
+#region-list button[aria-pressed=true]::after { content:''; position:absolute; right:16px; width:13px; height:7px; border:solid var(--light); border-width:0 0 2px 2px; transform:translateY(-2px) rotate(-45deg) }
+.location-content .upcoming,.location-content .upcoming mark { color:var(--dim) }
+.location-content .soon { display:flex; align-items:center; gap:5px; color:var(--dim); font-size:12px; font-weight:400 }
+.soon::before { content:''; width:11px; height:11px; border:1.4px solid; border-radius:50%; background:linear-gradient(currentColor,currentColor) center 2px/1px 4px no-repeat,linear-gradient(currentColor,currentColor) 5px 5px/3px 1px no-repeat }
+#settlement-select .soon { margin-top:5px }
+#settlement-select .upcoming { cursor:default }
+#settlement-select .upcoming:hover:not([aria-selected=true]) { background:none }
+@media(max-width:439px) {
+  #region-list .soon { width:100% }
+}
 #settlement-hint { position:static; background:none; padding:14px 0; text-align:center }
 #change-place { min-width:0; justify-content:start; min-height:50px; padding:0 14px; gap:9px }
 #change-place .icon { width:18px; color:var(--dim) }
@@ -248,20 +266,25 @@ footer a { gap:4px }
   .location-header { padding-top:8px }
   .location-content { margin-top:24px }
   .locator { width:76px; margin-bottom:16px }
-  #region { margin:6px 0 18px }
+  .location-content .field { margin-top:16px }
 }
 @media(max-height:460px) {
   .location-content { margin-top:12px }
   .locator { display:none }
   #location-title { font-size:26px }
-  #region { margin:4px 0 12px; font-size:14px }
+  .location-content .field { margin-top:12px }
 }
-@media(pointer:coarse) and (max-height:980px) {
-  #location-screen:focus-within .location-content { margin-top:clamp(12px,8svh - 42px,28px) }
-  #location-screen:focus-within .locator { display:none }
-  #location-screen:focus-within #location-title { font-size:28px }
-  #location-screen:focus-within #region { margin:4px 0 16px }
+@media(max-height:980px) {
+  #location-screen.searching .location-content { margin-top:clamp(12px,8svh - 42px,28px) }
+}
+@media(pointer:coarse) and (max-height:980px), (max-height:660px) {
+  #location-screen.searching .locator { display:none }
+  #location-screen.searching #location-title { font-size:28px }
+  #location-screen.searching .field { margin-top:16px }
   #settlement-select { max-height:min(328px,36svh) }
+}
+@media(pointer:coarse) and (min-height:700px) and (max-height:980px) {
+  #location-screen.searching:has(#region-select[aria-expanded=true]) .locator { display:block; width:86px; margin-bottom:10px }
 }
 `;
 
@@ -270,12 +293,6 @@ export const countryStyles = `
 #directory-load { min-height:85svh; color:var(--dim) }
 #directory-load .brand { color:var(--ink) }
 #directory-retry { color:var(--light) }
-#region.region-filter { display:inline-flex; position:relative; align-items:center; gap:7px; min-height:44px; margin:4px 0 16px }
-.region-filter .icon { color:var(--light); width:15px }
-.region-filter select { position:absolute; inset:0; width:100%; height:100%; cursor:pointer; opacity:0 }
-.region-filter option { color:var(--ink); background:var(--surface) }
-.region-filter:focus-within { outline:2px solid var(--light); border-radius:6px; outline-offset:3px }
-@media(hover:hover) { #region.region-filter:hover { color:var(--ink) } }
 #networks { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px }
 #network-title { color:var(--dim); font-size:14px }
 #network-options { display:flex; gap:4px; padding:4px; border-radius:14px; background:var(--surface) }
@@ -291,8 +308,4 @@ export const countryStyles = `
 #no-coverage .icon { width:40px; height:40px; color:var(--dim); margin-bottom:8px; stroke-width:1.4 }
 #no-coverage h2 { font-size:clamp(22px,4vw,28px); line-height:1.24; letter-spacing:-.025em; font-weight:550; text-wrap:balance }
 #coverage-place { color:var(--dim); font-size:15px; text-wrap:balance; overflow-wrap:anywhere }
-@media(pointer:coarse) {
-  #location-screen:focus-within #region.region-filter { margin:0 0 8px }
-  #location-screen:focus-within .location-content { margin-top:12px }
-}
 `;

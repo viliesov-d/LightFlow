@@ -1,6 +1,7 @@
 import { remoteAddressScript } from './remote-address.mjs';
 
-function searchField(id, label, listId) {
+function searchField(id, label, listId, filter='') {
+  const options = `<ul id="${listId}" class="options" role="listbox" aria-label="${label}" hidden></ul>`;
   return `<div class="field">
     <div class="control">
       ${id==='settlement'?'<svg class="icon" aria-hidden="true"><use href="#search"/></svg>':''}
@@ -10,8 +11,9 @@ function searchField(id, label, listId) {
       <button id="${id}-clear" class="clear" type="button" aria-label="Очистити поле «${label}»" hidden>
         <svg class="icon" aria-hidden="true"><use href="#close"/></svg>
       </button>
-      <ul id="${listId}" class="options" role="listbox" aria-label="${label}" hidden></ul>
+      ${filter ? '' : options}
     </div>
+    ${filter ? filter+options : ''}
     <p id="${id}-hint" class="message" role="status" hidden></p>
   </div>`;
 }
@@ -22,10 +24,12 @@ const ticks = Array.from({length:60},(_,i)=>{
   return `<path d="M60 5v${major?10:5}" transform="rotate(${i*6} 60 60)" stroke="${major?'#86868b':'#454548'}"/>`;
 }).join('');
 
-const regionPicker = `<div id="region" class="region-filter">
-  <span id="region-label">Усі області</span>
-  <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
-  <select id="region-select" aria-label="Область"><option value="">Усі області</option></select>
+const regionPicker = `<div id="region">
+  <button id="region-select" type="button" aria-expanded="false" aria-controls="region-list">
+    <span id="region-label">Усі області</span>
+    <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+  </button>
+  <div id="region-list" class="options" role="group" aria-label="Область" hidden></div>
 </div>`;
 
 export const locationMarkup = `
@@ -36,8 +40,7 @@ export const locationMarkup = `
       <path fill="currentColor" fill-rule="evenodd" d="M60 31a24 24 0 0 0-24 24c0 16.8 18.7 33.4 22.5 36.4a2.4 2.4 0 0 0 3 0C65.3 88.4 84 71.8 84 55a24 24 0 0 0-24-24Zm0 9h11L61 52h11L53 69l6-13H49Z"/>
     </svg>
     <h1 id="location-title">Де ви живете?</h1>
-    ${regionPicker}
-    ${searchField('settlement','Місто, селище чи село','settlement-select')}
+    ${searchField('settlement','Місто, селище чи село','settlement-select',regionPicker)}
   </div>`;
 
 export const pickerMarkup = `
@@ -139,6 +142,11 @@ export const pickerScript = String.raw`
     node.hidden = !text;
   }
 
+  function markUpcoming(row) {
+    row.className='upcoming';
+    row.append(makeNode('span','soon','Скоро буде доступно'));
+  }
+
   function combobox(id, listId, minimum, getItems, onChoose) {
     const input = el(id+'-search');
     const clear = el(id+'-clear');
@@ -163,6 +171,7 @@ export const pickerScript = String.raw`
       close();
     }
     function pick(item) {
+      if (countrySearch && !networks(item).length) return;
       setValue(item.name);
       onChoose(item);
     }
@@ -173,7 +182,7 @@ export const pickerScript = String.raw`
       message(hint,'');
       const letters = (query.match(/\p{L}/gu)||[]).length;
       if (letters < (countrySearch ? 2 : minimum)) return;
-      items = countrySearch ? national.find(input.value,el('region-select').value)
+      items = countrySearch ? national.find(input.value,filter.value)
         : getItems().filter(item=>searchKey(item.name).includes(query) || (id==='street' && streetKey(item.name).includes(query)));
       if (!items.length) {
         if (letters<minimum) return;
@@ -213,7 +222,10 @@ export const pickerScript = String.raw`
             item.name.slice(start+query.length));
         } else option.textContent = item.name;
         if (item.caption) option.append(makeNode('small','',item.caption));
-        option.addEventListener('click',()=>pick(item));
+        if (countrySearch && !networks(item).length) {
+          option.setAttribute('aria-disabled','true');
+          markUpcoming(option);
+        } else option.addEventListener('click',()=>pick(item));
         fragment.append(option);
       }
       list.append(fragment);
@@ -344,11 +356,65 @@ export const pickerScript = String.raw`
   });
 
   const filter = el('region-select');
-  filter.addEventListener('change',()=>{
-    el('region-label').textContent = filter.selectedOptions[0].text;
-    const input = el('settlement-search');
-    if (document.activeElement===input) placeBox.suggest();
-    else input.focus();
+  const regionList = el('region-list');
+  // Keep the controls in place between pointerdown and click when focus changes.
+  el('settlement-search').addEventListener('focus',()=>locationScreen.classList.toggle('searching',true));
+  const coveredRegions = new Set();
+  for (const item of places) {
+    if (!coveredRegions.has(item.region) && networks(item).length) coveredRegions.add(item.region);
+  }
+  const regions = Object.entries(national.regions).sort(([a,nameA],[b,nameB])=>
+    coveredRegions.has(b)-coveredRegions.has(a) || nameA.localeCompare(nameB,'uk'));
+  regions.unshift(['','Усі області']);
+  for (const [code,name] of regions) {
+    const label = code==='UA80'||code==='UA85' ? 'м. '+name : name;
+    const button = makeNode('button','',label);
+    button.type='button';
+    button.value=code;
+    if (code && !coveredRegions.has(code)) markUpcoming(button);
+    button.addEventListener('click',()=>{
+      filter.value=code;
+      el('region-label').textContent=label;
+      toggleRegions(false);
+      el('settlement-search').focus();
+    });
+    regionList.append(button);
+  }
+  function toggleRegions(open) {
+    filter.setAttribute('aria-expanded',String(open));
+    regionList.hidden=!open;
+    if (!open) return;
+    locationScreen.classList.toggle('searching',true);
+    for (const button of regionList.children) {
+      button.setAttribute('aria-pressed',String(button.value===filter.value));
+    }
+    const selected=regionList.querySelector('[aria-pressed="true"]');
+    selected.focus({preventScroll:true});
+    regionList.scrollTop=selected.offsetTop-regionList.clientHeight/2;
+  }
+  filter.addEventListener('click',()=>toggleRegions(regionList.hidden));
+  const region = el('region');
+  region.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && !regionList.hidden) {
+      event.stopPropagation();
+      toggleRegions(false);
+      filter.focus();
+      return;
+    }
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    if (regionList.hidden) return toggleRegions(true);
+    const rows=Array.from(regionList.children);
+    const index=rows.indexOf(event.target);
+    const next=event.key==='Home'?0:event.key==='End'?rows.length-1:
+      (index+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length;
+    rows[next].focus();
+  });
+  region.addEventListener('focusout',event=>{
+    if (event.relatedTarget && !region.contains(event.relatedTarget)) toggleRegions(false);
+  });
+  document.addEventListener('click',event=>{
+    if (!regionList.hidden && !region.contains(event.target)) toggleRegions(false);
   });
 
   ${remoteAddressScript}
@@ -654,10 +720,10 @@ export const pickerScript = String.raw`
   queueSelect.addEventListener('change',()=>chooseQueue(queueSelect.value));
 
   function showPicker(changing) {
-    if (national) {
-      el('region-select').value = '';
-      el('region-label').textContent = 'Усі області';
-    }
+    locationScreen.classList.toggle('searching',false);
+    toggleRegions(false);
+    filter.value = '';
+    el('region-label').textContent = 'Усі області';
     pending?.abort();
     pending = null;
     if (directory?.remote) setExpanded(false);

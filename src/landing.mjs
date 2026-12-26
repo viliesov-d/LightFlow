@@ -53,10 +53,6 @@ const catalogBoot = String.raw`
     if (!response.ok) throw Error('Directory unavailable');
     const data = await response.json();
     national = prepareCatalog(data);
-    const select = el('region-select');
-    for (const [code,name] of Object.entries(national.regions)) {
-      select.add(new Option(code==='UA80'||code==='UA85' ? 'м. '+name : name,code));
-    }
     el('directory-load').hidden = true;
   } catch {
     el('directory-status').textContent = 'Не вдалося завантажити населені пункти';
