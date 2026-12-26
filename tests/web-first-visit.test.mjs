@@ -167,6 +167,13 @@ test('Zaporizhzhia schedules cover the district, excluding a namesake elsewhere 
   assert.deepEqual(other.calls,[catalogURL]);
 });
 
+test('Khmelnytskyi has its own queue finder and ignores a selection from another network',async()=>{
+  const site=await open({place:'UA68040470010096613',operator:'cherkasy',queue:'1.1'});
+  assert.equal(site.element('source-name').textContent,'Хмельницькобленерго');
+  assert.equal(site.element('address-source').href,'https://hoe.com.ua/shutdown/queue');
+  assert.match(site.calls.at(-1),/operator=khmelnytskyi&queue=all/);
+});
+
 test('a place without coverage ignores a stored queue even when timers refresh',async()=>{
   const site=await open({preview:true,place:'UA07080170010083384',queue:'1.1'});
   assert.equal(site.element('place-name').textContent,'Луцьк');
