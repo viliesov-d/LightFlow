@@ -495,7 +495,9 @@ ${catalogLoading}
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
-          tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') : 'Графік поки недоступний';
+          tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') :
+          data.reason==='not_published' && ['volyn','zakarpattia'].includes(operator.id)
+            ? 'Оператор ще не опублікував графік на сьогодні' : 'Графік поки недоступний';
         clearUnknown(info);
         if(data.reason==='suspended') {
           expiresAt=Date.parse(data.expiresAt)||0;

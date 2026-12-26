@@ -45,6 +45,7 @@ function normalize(row,previous,operator,date,queue) {
   if (row.reason==='article_unavailable' && previous?.sourceUrl===row.sourceUrl &&
       previous.publishedAtLocal===source.publishedAtLocal && previous.kind==='schedule') return previous;
   if (row.kind==='suspended') return {...unknown('suspended'),...source};
+  if (row.kind==='unknown' && row.reason==='not_published') return {...unknown('not_published'),...source};
   if (row.kind==='unknown') return {...unknown('new_revision_not_verified'),...source};
   if (row.kind!=='schedule') return unknown('invalid_data');
   try {

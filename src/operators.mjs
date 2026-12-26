@@ -8,6 +8,7 @@ import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
 import { collectTernopil, ternopilRequests, ternopilSource } from './ternopil.mjs';
+import { collectPoweron } from './poweron.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
@@ -31,6 +32,11 @@ const alternateSources=new Map([
 ]);
 
 const adapters={
+  ...Object.fromEntries(sources.operators.filter(o=>['volyn','zakarpattia'].includes(o.id)).map(o=>[o.id,{
+    queues:QUEUES,regions:o.regions,links:[o.url],maxRequests:3,collect:options=>collectPoweron(o,options),
+    addressUrl:o.id==='volyn'?o.url+'#move':o.url,
+    notice:o.id==='volyn'?'Через перемикання час може відрізнятися на 20–30 хвилин':undefined
+  }])),
   ...Object.fromEntries(dtekNetworks.map(network=>[network.id,{
     queues:network.queues, regions:[network.region],
     maxRequests:alternateSources.has(network.id)?3:2,

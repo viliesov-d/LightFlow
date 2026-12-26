@@ -56,7 +56,7 @@ test('all regions have an explicit source status, only verified adapters are liv
   assert.deepEqual(new Set([...sources.operators.flatMap(r=>r.regions),...sources.uncovered]),new Set(regions));
   assert.ok(sources.operators.filter(r=>r.regions.includes('UA12')).length>=2);
   assert.equal(sources.operators.filter(r=>r.status==='active').length,operators.length);
-  assert.deepEqual(operators.map(o=>o.id).sort(),['cek','cherkasy','chernivtsi','dtek-dnipro','dtek-kyiv','dtek-kyiv-region','dtek-odesa','khmelnytskyi','kirovohrad','lviv','mykolaiv','poltava','ternopil','zaporizhzhia','zhytomyr']);
+  assert.deepEqual(operators.map(o=>o.id).sort(),['cek','cherkasy','chernivtsi','dtek-dnipro','dtek-kyiv','dtek-kyiv-region','dtek-odesa','khmelnytskyi','kirovohrad','lviv','mykolaiv','poltava','ternopil','volyn','zakarpattia','zaporizhzhia','zhytomyr']);
   assert.equal(operators.find(o=>o.id==='cherkasy').directory.asOf,'2026-12-16');
 });
 

@@ -42,7 +42,7 @@ export async function collectTernopil({dates,fetcher}) {
       {headers:{'X-debug-key':btoa(place)}});
     const feed=JSON.parse(await readText(response,65536));
     const entries=feed['hydra:member']??[];
-    if (!Array.isArray(entries) || entries.length!==feed['hydra:totalItems'] || entries.length>2)
+    if (!Object.hasOwn(feed,'hydra:member') || !Array.isArray(entries) || entries.length!==feed['hydra:totalItems'] || entries.length>2)
       throw Error('Incomplete Ternopil response');
     const seen=new Set();
     for (const item of entries) {
