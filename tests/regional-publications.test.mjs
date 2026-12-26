@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { operators, trustedSource, QUEUES } from '../src/operators.mjs';
 import { collectKharkiv } from '../src/kharkiv.mjs';
-import { collectRivne } from '../src/rivne.mjs';
+import { collectRivne, rivneSource, rivneBackup } from '../src/rivne.mjs';
 import { collectPrykarpattia } from '../src/prykarpattia.mjs';
 
 const dates=['2026-12-31','2027-01-01'];
@@ -34,6 +34,35 @@ test('Rivne rejects merged, repeated, missing, partial and overlapping data',asy
     assert.ok((await rivne(ok.with(2,value))).slice(0,12).every(r=>r.reason==='invalid_data'));
   }
   assert.equal((await rivne(ok,row('31.12.2026',ok)))[0].reason,'invalid_data');
+});
+
+test('Rivne fallback checks provenance and time and never fills a missing date with power-on hours',async()=>{
+  const midnight=Date.parse('2026-12-30T22:00:00Z')/1000;
+  const stamp='2026-12-31T19:53:00.000Z';
+  const copy={regionId:'rivne',regionAffiliation:'Рівненська область',lastUpdated:stamp,
+    meta:{schemaVersion:'1.0.0'},lastUpdateStatus:{status:'parsed',ok:true,code:200,at:stamp},
+    preset:{sch_names:Object.fromEntries(QUEUES.map(q=>['GPV'+q,'Черга '+q]))},
+    fact:{today:midnight,data:{}}};
+  const run=()=>collectRivne({dates,at,fetcher:async url=>url===rivneSource
+    ? new Response('',{status:503}) : Response.json(copy)});
+  assert.ok((await run()).every(r=>r.reason==='not_published' && r.outages===undefined));
+  const table=copy.fact.data[midnight]=Object.fromEntries(QUEUES.map(q=>['GPV'+q,
+    Object.fromEntries(Array.from({length:24},(_,i)=>[i+1,'yes']))]));
+  table['GPV1.1'][1]='second';
+  table['GPV1.1'][2]='first';
+  const rows=await run();
+  assert.equal(rows[0].sourceUrl,rivneBackup);
+  assert.equal(rows[0].checkedAt,stamp);
+  assert.deepEqual(rows[0].outages,[{start:'00:30',end:'01:30'}]);
+  assert.equal(rows[12].reason,'not_published');
+  for(const bad of [c=>c.lastUpdated='2026-12-31T19:40:00.000Z',c=>c.regionId='poltava',
+    c=>c.lastUpdateStatus.ok=false,c=>c.fact.today++,c=>c.fact.data[midnight]['GPV1.1'][1]='maybe',
+    c=>delete c.fact.data[midnight]['GPV1.1']]) {
+    const before=structuredClone(copy);
+    bad(copy);
+    await assert.rejects(run(),/503/);
+    Object.assign(copy,before);
+  }
 });
 
 const entry=(queue,intervals=[])=>({eventDate:'31.12.2026',createdAt:'30.12.2026 18:30',

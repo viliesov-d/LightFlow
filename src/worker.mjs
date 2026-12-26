@@ -200,10 +200,11 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
             if (gaps?.length) unconfirmed[view.queue]=gaps.map(({start,end})=>({start,end}));
           }
           const expiresAt=views.map(expiry).filter(Boolean).sort()[0]??null;
-          const backup=views.find(v=>v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind));
+          const backup=views.find(v=>(v.kind==='schedule' || (operator.id==='rivne' && v.reason==='not_published')) &&
+            ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind));
           return jsonResponse({...identity,queues,reasons,expiresAt,
             ...(Object.keys(unconfirmed).length?{unconfirmed}:{}),...(backup?{sourceUrl:backup.sourceUrl}:{}),
-            ...(backup?.sourceKind==='svitlyachok'?{checkedAt:backup.checkedAt}:{})});
+            ...(backup && (backup.sourceKind==='svitlyachok'||operator.id==='rivne')?{checkedAt:backup.checkedAt}:{})});
         }
         const view=scheduleFor(queue);
         if (!web) {

@@ -219,7 +219,7 @@ ${catalogLoading}
     el('source-name').textContent=telegram ? 'Telegram обленерго'
       : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
       : backup && operator.id==='chernivtsi' ? 'Неофіційна копія · Світлячок'
-      : backup && ['dtek-kyiv-region','poltava'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
+      : backup && ['dtek-kyiv-region','poltava','rivne'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
       : operator.name;
   }
 
@@ -461,7 +461,7 @@ ${catalogLoading}
 
   function showChecked(data) {
     const time=data.checkedAt ? stamp.format(new Date(data.checkedAt)) : '';
-    const copy=operator.id==='chernivtsi' && data.sourceUrl===operator.links[1];
+    const copy=['chernivtsi','rivne'].includes(operator.id) && data.sourceUrl===operator.links[1];
     el('updated').textContent=time?(copy?'Перевірено ':'Оновлено ')+time:'';
     el('updated').dataset.time=time;
   }
@@ -495,6 +495,10 @@ ${catalogLoading}
           data.reason==='not_published' && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id)
             ? 'Оператор ще не опублікував графік на сьогодні' : 'Графік поки недоступний';
         clearUnknown(info);
+        if (operator.id==='rivne' && data.reason==='not_published' && data.sourceUrl===operator.links[1]) {
+          showSource(data.sourceUrl);
+          showChecked(data);
+        }
         if(data.reason==='suspended') {
           expiresAt=Date.parse(data.expiresAt)||0;
           showSource(data.sourceUrl);

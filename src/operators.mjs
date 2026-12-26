@@ -9,7 +9,7 @@ import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
 import { collectTernopil, ternopilRequests, ternopilSource } from './ternopil.mjs';
 import { collectPoweron } from './poweron.mjs';
-import { collectRivne, rivneSource, varashCity } from './rivne.mjs';
+import { collectRivne, rivneSource, rivneBackup, varashCity } from './rivne.mjs';
 import { collectPrykarpattia, prykarpattiaSource } from './prykarpattia.mjs';
 import { collectKharkiv, kharkivSource } from './kharkiv.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
@@ -28,6 +28,7 @@ export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+
 
 // A registry entry is evidence for review, never permission to fetch a URL.
 const alternateSources=new Map([
+  ['rivne',rivneBackup],
   ['chernivtsi',chernivtsiBackup],
   ['poltava',poltavaBackup],
   ['dtek-kyiv',yasnoSource],
@@ -60,8 +61,8 @@ const adapters={
     notice:'Для підчерг із позначкою #Пд перевірте графік за адресою в оператора'
   },
   rivne:{
-    queues:QUEUES, regions:['UA56'], excludedPlaces:[varashCity], links:[rivneSource],
-    collect:collectRivne, maxRequests:1, addressUrl:rivneSource,
+    queues:QUEUES, regions:['UA56'], excludedPlaces:[varashCity], links:[rivneSource,rivneBackup],
+    collect:collectRivne, maxRequests:2, addressUrl:rivneSource,
     notice:'Через перемикання час може відрізнятися до години'
   },
   kharkiv:{
