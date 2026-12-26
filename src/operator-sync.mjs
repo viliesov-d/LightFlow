@@ -5,7 +5,7 @@ import { classifySyncError } from './source-text.mjs';
 
 export const CHECKS='checks:operators:v2';
 const ttl={expirationTtl:604800};
-const isCopy=row=>['outage_data_ua','svitlyachok','vinnytsia_copy'].includes(row.sourceKind);
+const isCopy=row=>['outage_data_ua','svitlyachok','vinnytsia_copy','bude','gpv'].includes(row.sourceKind);
 
 // Preserve the existing Cherkasy key and its top-level 1.1 record for rollback.
 export const dayKey=(id,date)=>id==='cherkasy'
@@ -41,7 +41,7 @@ function normalize(row,previous,operator,date,queue) {
   if (isCopy(row) && previous?.sourceUrl) {
     const delta=Date.parse(row.checkedAt)-Date.parse(previous.checkedAt);
     // Either copy can change while the older of the two timestamps stays fixed.
-    if (row.sourceKind==='vinnytsia_copy' ? delta<0 && row.kind==='schedule' : delta<=0) return previous;
+    if (operator.copySources ? delta<0 && row.kind==='schedule' && previous.sourceUrl===row.sourceUrl : delta<=0) return previous;
   }
   const source={sourceUrl:row.sourceUrl,sourceKind:row.sourceKind??'official',
     publishedAtLocal:row.publishedAtLocal??null};
@@ -126,7 +126,7 @@ async function saveDay(kv,operator,date,rows,checks,now,sources) {
 
 // Reserve four calls unless the adapter declares a different enforced cap.
 const requestLimit=op=>op.maxRequests??4;
-export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=activeOperators}={}) {
+export async function syncOperators(env,{at=new Date(),now=()=>at,fetcher=fetch,operators=activeOperators}={}) {
   const kv=env?.SCHEDULES;
   if (!kv) throw Error('Missing Cloudflare KV binding SCHEDULES');
   const today=kyivClock(at).date;
@@ -154,7 +154,7 @@ export async function syncOperators(env,{at=new Date(),fetcher=fetch,operators=a
       let calls=0;
       let rows,sources;
       try {
-        rows=await operator.collect({at,dates,kv,onSources:tables=>{sources=tables;},fetcher:(url,opts)=>{
+        rows=await operator.collect({at,now,dates,kv,onSources:tables=>{sources=tables;},fetcher:(url,opts)=>{
           if (++calls>requestLimit(operator)) throw Error('Source request limit');
           return fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
         }});

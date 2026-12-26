@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-26",
+  "asOf": "2026-12-27",
   "reference": "https://sies.gov.ua/zvernennya-gromadyan/najbilsh-zapituvana-informaciya/grafiki-vidklyuchen-elektropostachannya-operatoriv-sistemi-rozpodilu",
   "uncovered": [
     "UA01",
@@ -192,12 +192,12 @@
       "name": "Сумиобленерго",
       "regions": ["UA59"],
       "territory": "Сумська область",
-      "url": "https://www.soe.com.ua/spozhivacham/vidklyuchennya",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "url": "https://www.soe.com.ua/consumers/shutdowns",
+      "schedule": "daily",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "rivne",
@@ -241,11 +241,12 @@
       "regions": ["UA65"],
       "territory": "Херсонська область",
       "url": "https://ksoe.com.ua/",
-      "schedule": "unknown",
+      "schedule": "bot",
+      "botUrl": "https://t.me/KhersonoblenergoBot",
       "addresses": "unknown",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "external"
     },
     {
       "id": "khmelnytskyi",
@@ -291,11 +292,11 @@
       "regions": ["UA74"],
       "territory": "Чернігівська область",
       "url": "https://chernihivoblenergo.com.ua/blackouts",
-      "schedule": "unknown",
-      "addresses": "unknown",
+      "schedule": "daily",
+      "addresses": "form",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "listed"
+      "status": "active"
     },
     {
       "id": "dtek-pem",

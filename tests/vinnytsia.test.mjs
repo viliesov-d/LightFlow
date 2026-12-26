@@ -1,3 +1,4 @@
+import { payload } from './nuxt-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { budeSource, gpvSource, collectVinnytsia } from '../src/vinnytsia.mjs';
@@ -9,21 +10,6 @@ const at=new Date('2026-12-26T16:00:00Z');
 const dates=['2026-12-26','2026-12-27'];
 const stamp=m=>new Date(+at+m*60000).toISOString();
 const operator=operators.find(o=>o.id==='vinnytsia');
-
-function payload(data) {
-  const pool=[];
-  function pack(value) {
-    const i=pool.length;
-    pool.push(null);
-    pool[i]=Array.isArray(value) ? value.map(pack)
-      : value && typeof value==='object' ? Object.fromEntries(Object.entries(value).map(([k,v])=>[k,pack(v)]))
-      : value;
-    return i;
-  }
-  pack({data:['ShallowReactive',{'out-vinnytska':data}]});
-  pool[pool[0].data][0]='ShallowReactive';
-  return JSON.stringify(pool);
-}
 
 function fixture() {
   const q=Object.fromEntries(QUEUES.map(queue=>[queue,'1'.repeat(46)+'00']));

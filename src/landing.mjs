@@ -127,6 +127,15 @@ ${catalogLoading}
     ${pickerMarkup}
   </header>
   ${noCoverage}
+  <section id="external-schedule" hidden aria-labelledby="external-title">
+    <svg class="icon" aria-hidden="true"><use href="#calendar"/></svg>
+    <h2 id="external-title">Графік доступний лише в оператора</h2>
+    <p>Перевірте години відключень за своєю адресою в Telegram-боті Херсонобленерго.</p>
+    <a id="external-bot" target="_blank" rel="noopener noreferrer">Відкрити бот у Telegram
+      <svg class="icon" aria-hidden="true"><use href="#external"/></svg>
+    </a>
+    <a id="external-site" target="_blank" rel="noopener noreferrer">Сайт Херсонобленерго ↗</a>
+  </section>
   <section id="schedule" tabindex="-1" aria-label="Графік електропостачання">
     <div class="day-nav" role="group" aria-label="День">
       <button id="today" type="button" aria-pressed="true">Сьогодні</button>
@@ -510,8 +519,8 @@ ${catalogLoading}
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
-          operator.id==='vinnytsia' && data.reason==='new_revision_not_verified' ? 'Графік не підтверджено' :
-          operator.id==='vinnytsia' && data.reason==='not_published' ? missingCopyMessage() :
+          operator.copySources && data.reason==='new_revision_not_verified' ? 'Графік не підтверджено' :
+          operator.copySources && data.reason==='not_published' ? missingCopyMessage() :
           tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') :
           data.reason==='not_published' && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id)
             ? 'Оператор ще не опублікував графік на сьогодні' : 'Графік поки недоступний';

@@ -222,7 +222,10 @@ export const pickerScript = String.raw`
             item.name.slice(start+query.length));
         } else option.textContent = item.name;
         if (item.caption) option.append(makeNode('small','',item.caption));
-        if (countrySearch && !networks(item).length) {
+        const matches=countrySearch?networks(item):null;
+        if (matches?.length===1 && matches[0].botUrl)
+          option.append(makeNode('small','operator-only','Лише в оператора ↗'));
+        if (countrySearch && !matches.length) {
           option.setAttribute('aria-disabled','true');
           markUpcoming(option);
         } else option.addEventListener('click',()=>pick(item));
@@ -303,7 +306,7 @@ export const pickerScript = String.raw`
   let directory;
   let manual = false;
   let mappingDay = kyivDate();
-  const hasCoverage = () => !!operator;
+  const hasCoverage = () => !!operator && !operator.botUrl;
   const inSeason = () => directory && (!directory.start || (mappingDay>=directory.start && mappingDay<directory.end));
   const placeData = item => inSeason() && item ? directory.places[item.id] : null;
   const queuesFor = item => !operator ? [] : manual ? operator.queues : placeData(item)?.queues || operator.queues;
@@ -373,6 +376,8 @@ export const pickerScript = String.raw`
     button.type='button';
     button.value=code;
     if (code && !coveredRegions.has(code)) markUpcoming(button);
+    else if (providers.some(op=>op.botUrl && op.regions.includes(code)))
+      button.append(makeNode('span','operator-only','Лише в оператора ↗'));
     button.addEventListener('click',()=>{
       filter.value=code;
       el('region-label').textContent=label;
@@ -568,7 +573,12 @@ export const pickerScript = String.raw`
     const unavailable = !hasCoverage();
     home.classList.toggle('without-schedule',unavailable);
     for (const id of ['queue-field','address-panel','schedule','site-footer']) el(id).hidden = unavailable;
-    el('no-coverage').hidden = !unavailable || matches.length>1;
+    el('no-coverage').hidden = !unavailable || matches.length>1 || !!operator?.botUrl;
+    el('external-schedule').hidden=!operator?.botUrl;
+    if (operator?.botUrl) {
+      el('external-bot').href=operator.botUrl;
+      el('external-site').href=operator.source;
+    }
     message(el('coverage-place'),unavailable && place && !place.capital ? place.caption : '');
     el('street-search').disabled = false;
     el('street-search').placeholder = 'Вулиця';
@@ -622,7 +632,7 @@ export const pickerScript = String.raw`
     if (queues.length && queues.every(q=>!Array.isArray(data.queues[q]))) {
       const all=reason=>queues.every(q=>data.reasons?.[q]===reason);
       const status=all('suspended') ? 'Дію графіка призупинено'
-        : operator.id==='vinnytsia' && all('not_published') ? missingCopyMessage()
+        : operator.copySources && all('not_published') ? missingCopyMessage()
         : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
         : all('not_published') && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
         : 'Не вдалося підтвердити графік. Спробуйте оновити пізніше.';

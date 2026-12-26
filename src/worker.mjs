@@ -187,12 +187,13 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         const sourcesFor=q=>scheduleSources(operator,check?.copies,readRecord(stored,check,operator,date,q),date,q,at);
         const scheduleFor=q=>{
           const record=readRecord(stored,check,operator,date,q);
-          if (withSources && operator.id==='vinnytsia' && check?.copies) {
+          if (withSources && operator.copySources && check?.copies && !check.copies.some(c=>c.queues[q])) {
             const missing=check.copies.find(c=>c.unpublished && !c.stale);
             const age=at-Date.parse(missing?.checkedAt);
             if (age>=0 && age<FRESH_FOR_MS)
-              return viewSchedule({date,queue:q,kind:'unknown',reason:'not_published',sourceKind:'vinnytsia_copy',
-                sourceUrl:operator.links[1],checkedAt:missing.checkedAt},date,at,q,operator.id);
+              return viewSchedule({date,queue:q,kind:'unknown',reason:'not_published',
+                sourceKind:operator.id==='vinnytsia'?'vinnytsia_copy':missing.sourceKind,
+                sourceUrl:missing.sourceUrl,checkedAt:missing.checkedAt},date,at,q,operator.id);
           }
           return viewSchedule(record,date,at,q,operator.id);
         };
@@ -256,7 +257,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
       const at=now();
       ctx.waitUntil((async()=>{
         try {
-          const results=await syncOperators(env,{at,fetcher,operators});
+          const results=await syncOperators(env,{at,now,fetcher,operators});
           const outcomes=results.cherkasy;
           if (!outcomes) return;
           const failed=outcomes.every(item=>item.outcome==='source_error' || item.outcome==='retained_previous_until_stale');

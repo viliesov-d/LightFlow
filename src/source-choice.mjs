@@ -2,21 +2,18 @@ import { FRESH_FOR_MS, kyivClock } from './kyiv-clock.mjs';
 import { svitlyachokLifetime } from './chernivtsi.mjs';
 import { groupDay, minuteOf } from './periods.mjs';
 import { trustedSource } from './operators.mjs';
-import { budeSource, gpvSource } from './vinnytsia.mjs';
 
 const names=new Map([['gpv','ГПВ-UA'],['bude','Буде світло'],['svitlyachok','Світлячок'],
   ['outage_data_ua','outage-data-ua'],['yasno','YASNO']]);
 
 function variant(op,row,date,queue,at) {
   if (row.kind!=='schedule' || row.operator!==op.id || row.queue!==queue || row.date!==date) return;
-  const gpv=op.id==='vinnytsia' && row.sourceKind==='gpv' && row.sourceUrl===gpvSource;
-  if (row.sourceKind==='gpv' && !gpv) return;
-  if (row.sourceKind==='bude' && (op.id!=='vinnytsia' || row.sourceUrl!==budeSource)) return;
-  if (!gpv && !trustedSource(op,row.sourceUrl)) return;
+  if (!trustedSource(op,row.sourceUrl)) return;
+  if (!op.copySources && ['bude','gpv'].includes(row.sourceKind)) return;
   const official=/^official(?:_|$)/.test(row.sourceKind);
   const name=official ? op.name : names.get(row.sourceKind);
   if (!name || (official && op.links.slice(1).includes(row.sourceUrl)) ||
-    (!official && !gpv && op.links[1]!==row.sourceUrl)) return;
+    (!official && (op.copySources?op.copySources[row.sourceKind]:op.links[1])!==row.sourceUrl)) return;
   const time=Date.parse(row.checkedAt);
   if (!Number.isFinite(time) || time>+at) return;
   const until=time+(row.sourceKind==='svitlyachok'?svitlyachokLifetime:FRESH_FOR_MS);
@@ -57,7 +54,7 @@ export function chooseSources(op,rows,date,queue,at) {
 }
 
 export function scheduleSources(op,copies,record,date,queue,at) {
-  if (op.id==='vinnytsia' && copies) {
+  if (op.copySources && copies) {
     const rows=copies.filter(c=>Array.isArray(c.queues?.[queue])).map(c=>({
       operator:op.id,date,queue,kind:'schedule',sourceKind:c.sourceKind,sourceUrl:c.sourceUrl,
       checkedAt:c.checkedAt,stale:c.stale,outages:c.queues[queue]

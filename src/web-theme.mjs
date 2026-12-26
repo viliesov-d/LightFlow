@@ -304,6 +304,14 @@ export const countryStyles = `
 .without-schedule #network-options button { min-width:118px; min-height:46px; font-size:16px }
 #source-name { overflow-wrap:anywhere }
 .without-schedule .pick-row { grid-template-columns:minmax(0,1fr) }
+.location-content .operator-only { font-size:12px; color:var(--dim); font-weight:400 }
+#external-schedule { min-height:60svh; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; margin:auto; width:min(100%,410px); padding:32px 0 }
+#external-schedule>.icon { width:38px; height:38px; color:var(--light); margin-bottom:18px }
+#external-title { font-size:clamp(21px,4vw,28px); font-weight:560; line-height:1.23; letter-spacing:-.7px }
+#external-schedule p { margin:12px 0 24px; color:var(--dim); font-size:15px }
+#external-bot { background:var(--light); color:#101010; font-weight:600; font-size:15px; border-radius:13px; min-height:48px; padding:0 22px }
+#external-bot .icon { width:17px }
+#external-site { margin-top:6px; color:var(--dim); font-size:13px }
 #no-coverage { min-height:62svh; padding:24px 0; max-width:420px; margin:auto }
 #no-coverage .icon { width:40px; height:40px; color:var(--dim); margin-bottom:8px; stroke-width:1.4 }
 #no-coverage h2 { font-size:clamp(22px,4vw,28px); line-height:1.24; letter-spacing:-.025em; font-weight:550; text-wrap:balance }

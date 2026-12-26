@@ -13,6 +13,7 @@ import { collectRivne, rivneSource, rivneBackup, varashCity } from './rivne.mjs'
 import { collectPrykarpattia, prykarpattiaSource } from './prykarpattia.mjs';
 import { collectKharkiv, kharkivSource } from './kharkiv.mjs';
 import { collectVinnytsia, vinnytsiaSource, budeSource, gpvSource } from './vinnytsia.mjs';
+import { copiedNetwork } from './northern-schedules.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
@@ -38,6 +39,7 @@ const alternateSources=new Map([
 ]);
 
 const adapters={
+  ...Object.fromEntries(sources.operators.filter(o=>['sumy','chernihiv'].includes(o.id)).map(o=>[o.id,copiedNetwork(o)])),
   ...Object.fromEntries(sources.operators.filter(o=>['volyn','zakarpattia'].includes(o.id)).map(o=>[o.id,{
     queues:QUEUES,regions:o.regions,links:[o.url],maxRequests:3,collect:options=>collectPoweron(o,options),
     addressUrl:o.id==='volyn'?o.url+'#move':o.url,
@@ -63,6 +65,7 @@ const adapters={
     notice:'Для підчерг із позначкою #Пд перевірте графік за адресою в оператора'
   },
   vinnytsia:{
+    copySources:{bude:budeSource,gpv:gpvSource},
     queues:QUEUES, regions:['UA05'], links:[vinnytsiaSource,budeSource,gpvSource],
     collect:collectVinnytsia, maxRequests:2, addressUrl:vinnytsiaSource
   },
@@ -132,6 +135,7 @@ export function trustedSource(operator,url) {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
     if (url===alternateSources.get(operator.id)) return true;
+    if (operator.copySources && Object.values(operator.copySources).includes(url)) return true;
     if (operator.id==='kharkiv') return url===kharkivSource || /^https:\/\/t\.me\/kharkivenergy\/\d+$/.test(url);
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);
     if (Object.hasOwn(adapters,operator.id)) return url===operator.source;
