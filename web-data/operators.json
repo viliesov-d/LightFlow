@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-21",
+  "asOf": "2026-12-26",
   "reference": "https://sies.gov.ua/zvernennya-gromadyan/najbilsh-zapituvana-informaciya/grafiki-vidklyuchen-elektropostachannya-operatoriv-sistemi-rozpodilu",
   "uncovered": [
     "UA01",
@@ -252,12 +252,12 @@
       "name": "Хмельницькобленерго",
       "regions": ["UA68"],
       "territory": "Хмельницька область",
-      "url": "https://hoe.com.ua/page/informatsija-vidkljuchennja",
-      "schedule": "page",
+      "url": "https://hoe.com.ua/page/pogodinni-vidkljuchennja",
+      "schedule": "daily",
       "addresses": "lookup",
       "validity": null,
       "reuse": "rights-reserved",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "cherkasy",
@@ -279,11 +279,11 @@
       "regions": ["UA73"],
       "territory": "Чернівецька область, окремі інтервали мають невизначений стан",
       "url": "https://oblenergo.cv.ua/shutdowns/",
-      "schedule": "page",
+      "schedule": "daily",
       "addresses": "lookup",
       "validity": null,
       "reuse": "unconfirmed",
-      "status": "review"
+      "status": "active"
     },
     {
       "id": "chernihiv",
