@@ -222,6 +222,7 @@ ${catalogLoading}
     el('source-link').href=media||telegram ? url : operator.source;
     el('source-name').textContent=telegram ? 'Telegram обленерго'
       : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
+      : backup && operator.id==='chernivtsi' ? 'Неофіційна копія · Світлячок'
       : backup && ['dtek-kyiv-region','poltava'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
       : operator.name;
   }
@@ -456,14 +457,18 @@ ${catalogLoading}
       list.append(item);
     }
     drawDial(data);
-    const time=data.checkedAt ? stamp.format(new Date(data.checkedAt)) : '';
-    el('updated').textContent=time?'Оновлено '+time:'';
-    el('updated').dataset.time=time;
+    showChecked(data);
     showSource(data.sourceUrl);
     el('available').hidden=false;
     el('empty').hidden=true;
   }
 
+  function showChecked(data) {
+    const time=data.checkedAt ? stamp.format(new Date(data.checkedAt)) : '';
+    const copy=operator.id==='chernivtsi' && data.sourceUrl===operator.links[1];
+    el('updated').textContent=time?(copy?'Перевірено ':'Оновлено ')+time:'';
+    el('updated').dataset.time=time;
+  }
   ${catalogBoot}
   const storagePrefix = '${preview?"lightflow.ukraine.":"lightflow."}';
   const providers=${JSON.stringify(providers).replace(/</g,'\\u003c')};
@@ -485,7 +490,7 @@ ${catalogLoading}
       if(request!==pending || date!==scheduleDate())return;
       if(!sameResponse(data,date))throw Error();
       expiresAt=Date.parse(data.expiresAt)||0;
-      if(!selectedQueue) { showSource(data.sourceUrl); showOverview(data); return; }
+      if(!selectedQueue) { showSource(data.sourceUrl); showChecked(data); showOverview(data); return; }
       if(data.date!==date || data.queue!==selectedQueue || !validate(data)) {
         const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
           data.reason==='stale' ? 'Графік уточнюється' :

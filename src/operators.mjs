@@ -8,7 +8,7 @@ import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
-import { collectChernivtsi, chernivtsiSource, chernivtsiGroups } from './chernivtsi.mjs';
+import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
 import { collectZaporizhzhia, zaporizhzhiaSource } from './zaporizhzhia.mjs';
 import { collectCek, cekSource } from './dnipro.mjs';
@@ -23,6 +23,7 @@ export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+
 
 // A registry entry is evidence for review, never permission to fetch a URL.
 const alternateSources=new Map([
+  ['chernivtsi',chernivtsiBackup],
   ['poltava',poltavaBackup],
   ['dtek-kyiv',yasnoSource],
   ['dtek-kyiv-region',regionBackupSource]
@@ -35,8 +36,8 @@ const adapters={
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
   chernivtsi:{
-    queues:chernivtsiGroups, regions:['UA73'], links:[chernivtsiSource],
-    collect:collectChernivtsi, maxRequests:1, addressUrl:'https://oblenergo.cv.ua/shutdowns-search/'
+    queues:chernivtsiGroups, regions:['UA73'], links:[chernivtsiSource,chernivtsiBackup],
+    collect:collectChernivtsi, maxRequests:2, addressUrl:'https://oblenergo.cv.ua/shutdowns-search/'
   },
   khmelnytskyi:{
     queues:QUEUES, regions:['UA68'], links:[khmelnytskyiSource],

@@ -1,24 +1,53 @@
 import { clockOf } from './periods.mjs';
 import { readText } from './source-text.mjs';
+import { kyivClock } from './kyiv-clock.mjs';
 
 export const chernivtsiSource='https://oblenergo.cv.ua/shutdowns/';
+export const chernivtsiBackup='https://github.com/ABovsh/svitlyachok-data/blob/main/data/chernivtsi.json';
+export const svitlyachokLifetime=70*60*1000;
+const mirror='https://raw.githubusercontent.com/ABovsh/svitlyachok-data/main/data/chernivtsi.json';
 export const chernivtsiGroups=Array.from({length:12},(_,i)=>String(i+1));
 
-function decode(cells) {
-  if (!/^(?:<u>з<\/u>|<o>в<\/o>|<s>мз<\/s>){48}$/.test(cells)) return null;
+function decode(codes) {
   const outages=[],possible=[];
-  let index=0;
-  for (const [,tag] of cells.matchAll(/<([uos])>/g)) {
-    const start=clockOf(index*30),end=clockOf(++index*30);
-    if (tag==='u') continue;
-    const list=tag==='o' ? outages : possible;
+  for (let i=0;i<48;i++) {
+    if (codes[i]==='1') continue;
+    const start=clockOf(i*30),end=clockOf((i+1)*30);
+    const list=codes[i]==='0' ? outages : possible;
     if (list.at(-1)?.end===start) list.at(-1).end=end;
     else list.push({start,end});
   }
   return {kind:'schedule',outages,possible};
 }
 
-export async function collectChernivtsi({dates,fetcher}) {
+async function backup({at=new Date(),dates,fetcher}) {
+  const copy=JSON.parse(await readText(await fetcher(mirror),32*1024));
+  const checked=new Date(copy?.checked);
+  const stamp=/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+0[23]:00$/;
+  if (copy?.region!=='chernivtsi' || !stamp.test(copy.checked) || !stamp.test(copy.updated) ||
+      !(Date.parse(copy.updated)<=+checked) || checked>at || at-checked>=svitlyachokLifetime ||
+      kyivClock(checked).date!==dates[0] || !copy.days?.[dates[0]]) throw Error('Unverified Chernivtsi copy');
+  return dates.flatMap(date=>{
+    const day=copy.days[date];
+    if (!day) return [];
+    if (Object.keys(day).length!==12 || !chernivtsiGroups.every(q=>typeof day[q]==='string' && /^[013]{48}$/.test(day[q])))
+      throw Error('Incomplete Chernivtsi copy');
+    return chernivtsiGroups.map(queue=>({
+      operator:'chernivtsi',date,queue,sourceUrl:chernivtsiBackup,sourceKind:'svitlyachok',
+      checkedAt:checked.toISOString(),...decode(day[queue])
+    }));
+  });
+}
+
+export async function collectChernivtsi(options) {
+  try { return await official(options); }
+  catch (error) {
+    try { return await backup(options); }
+    catch { throw error; }
+  }
+}
+
+async function official({dates,fetcher}) {
   const html=(await readText(await fetcher(chernivtsiSource),256*1024)).replace(/<!--[\s\S]*?-->/g,'');
   const tables=html.split(/<div id="gsv"[^>]*>/).slice(1);
   if (!tables.length) throw Error('No timetable');
@@ -34,7 +63,9 @@ export async function collectChernivtsi({dates,fetcher}) {
       if (labels.length===12 && labels.every((m,i)=>m[1]===chernivtsiGroups[i]) &&
           hours.length===24 && hours.every((m,i)=>Number(m[1])===i)) {
         for (const [,queue,cells] of table.matchAll(/<div id="inf(\d+)" data-id="\1">([\s\S]*?)<\/div>/g)) {
-          rows.set(queue,rows.has(queue) ? null : decode(cells));
+          const valid=/^(?:<u>з<\/u>|<o>в<\/o>|<s>мз<\/s>){48}$/.test(cells);
+          rows.set(queue,rows.has(queue) || !valid ? null :
+            decode(cells.replaceAll('<u>з</u>','1').replaceAll('<o>в</o>','0').replaceAll('<s>мз</s>','3')));
         }
       }
     }
