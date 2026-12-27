@@ -99,9 +99,14 @@ function monitorDay(byQueue,copies,attemptedAt,error,previous,httpStatus) {
     else invalid++;
   }
   const sources=[...clocks.values()];
-  const available=sources.some(s=>!s.stale && Date.parse(attemptedAt)-Date.parse(s.checkedAt)<
-    (s.sourceKind==='svitlyachok'?svitlyachokLifetime:FRESH_FOR_MS));
-  const failed=!!error && !(copies && available) || !suspended && !available && (invalid>0 || sources.length>0);
+  const fresh=s=>!s.stale && Date.parse(attemptedAt)-Date.parse(s.checkedAt)<
+    (s.sourceKind==='svitlyachok'?svitlyachokLifetime:FRESH_FOR_MS);
+  const available=sources.some(fresh);
+  // A single healthy feed can explicitly report an unpublished day even
+  // when the strict two-source check failed. Match the website's result.
+  const pending=!sources.length && copies?.some(c=>c.unpublished && fresh(c));
+  const failed=!pending && ((!!error && !(copies && available)) ||
+    (!suspended && !available && (invalid>0 || sources.length>0)));
   const reason=failed ? error??(sources.length?'stale':'invalid_data')
     : suspended?'suspended':!sources.length?'not_published':invalid+unpublished?'partial':null;
   return {attemptedAt,sources,reason,httpStatus,failures:failed?(previous?.failures??0)+1:0};

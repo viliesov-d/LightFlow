@@ -73,6 +73,12 @@ test('one failed site preserves the other on the web without promoting it in leg
   assert.equal(overview.sharedSource.checkedAt,stamp(-3));
   assert.equal((await get('1.1')).choices[0].sourceUrl,budeSource);
   assert.equal((await get('1.1',true,dates[1])).reason,'not_published');
+  const health=await (await worker.fetch(new Request('https://local.test/health'),env)).json();
+  const days=health.networks.vinnytsia;
+  assert.equal(days[dates[0]].fresh,12);
+  assert.equal(days[dates[1]].reason,'not_published');
+  assert.equal(days[dates[1]].failures,0);
+  assert.equal(days[dates[1]].httpStatus,503);
   await syncOperators(env,{operators:[operator],at,fetcher:async()=>new Response(null,{status:503})});
   const last=(await get('1.1')).choices[0];
   assert.equal(last.trust,'stale');
