@@ -174,7 +174,14 @@ async function saveDay(kv,operator,date,rows,checks,now,sources,httpStatus) {
       await kv.put(version,value,{expirationTtl:2592000});
     }
   }
-  const copies=sources && mergeCopies(sources,checks[key]?.copies);
+  // A web choice must respect the same rollback guard as the legacy record.
+  // Only compare copies newer than the direct or grid observation they replace.
+  let copies=sources && mergeCopies(sources,checks[key]?.copies);
+  if (copies && operator.backupSources) {
+    const prior=Object.values(byQueue).filter(r=>r.sourceKind?.startsWith('official') || r.sourceKind==='outage_data_ua');
+    copies=copies.filter(c=>prior.every(r=>c.checkedAt>r.checkedAt));
+    if (!copies.length) copies=undefined;
+  }
   const monitor=monitorDay(byQueue,copies,now,received?null:error,checks[key]?.monitor,httpStatus);
   if (monitor.failures===2) console.error(JSON.stringify({operator:operator.id,date,alert:monitor.reason}));
   checks[key]={snapshot,savedAt,times,monitor,...(copies?{copies}:{})};

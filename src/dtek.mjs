@@ -1,4 +1,5 @@
 import { kyivBackup } from './kyiv-backup.mjs';
+import { compareCopies } from './schedule-copies.mjs';
 import { copyTime } from './outage-copy.mjs';
 import { kyivClock } from './kyiv-clock.mjs';
 import { groups } from './kirovohrad.mjs';
@@ -6,6 +7,8 @@ import { readText } from './source-text.mjs';
 import { label } from './address-response.mjs';
 
 export const regionBackupSource='https://github.com/uapowerguardkit/outage-data-ua/blob/main/data/kyiv-region.json';
+export const regionCopies={outage_data_ua:regionBackupSource,
+  bude:'https://budesvitlo.com.ua/grafik/kyivska',gpv:'https://gpv-ua.com/kyivska-oblast'};
 const regionBackupData='https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json';
 
 const numbered=count=>Array.from({length:count},(_,i)=>i+1+'.1');
@@ -76,16 +79,22 @@ export async function refreshMenu(kv,network,loadMenu) {
 async function regionBackup(network,{fetcher,dates,at=new Date()}) {
   const response=await fetcher(regionBackupData,{redirect:'error'});
   const copy=JSON.parse(await readText(response,256*1024));
-  const checkedAt=copyTime(copy,'kyiv-region','Київська обл.',at);
-  if (!checkedAt) return [];
   const today=kyivClock(at).date;
   const {fact,attention}=copy;
   // Do not certify a timetable during emergency restrictions or an
   // unfamiliar warning. The known maintenance notice concerns the forms.
   const maintenance='Ми проводимо технічні роботи, деякі сервіси тимчасово недоступні. Повідомляйте про відсутність світла в чат-боті Viber або Telegram';
-  if (attention!=null && attention.text?.trim()!==maintenance && attention.text!=='') return [];
-  if (!Number.isSafeInteger(fact?.today) || !fact.data?.[fact.today] ||
-      fact.showTableFact===false || fact.showTableSchedule===false) return [];
+  const checkedAt=copyTime(copy,'kyiv-region','Київська обл.',at);
+  if ((attention!=null && attention.text?.trim()!==maintenance && attention.text!=='') ||
+      fact?.showTableFact===false || fact?.showTableSchedule===false) {
+    if (!checkedAt) return null;
+    return dates.flatMap(date=>network.queues.map(queue=>({
+      operator:network.id,date,queue,kind:'unknown',reason:'invalid_data',checkedAt,
+      sourceKind:'outage_data_ua',sourceUrl:regionBackupSource
+    })));
+  }
+  if (!checkedAt) return [];
+  if (!Number.isSafeInteger(fact?.today) || !fact.data?.[fact.today]) return null;
   const rows=[];
   for (const [epoch,day] of Object.entries(fact.data)) {
     if (!/^\d{10}$/.test(epoch) || Number(epoch)%60!==0) continue;
@@ -116,13 +125,20 @@ export async function collectDtek(network,options) {
     }
   }
   if (error && network.id==='dtek-kyiv-region') {
+    let rows;
     try {
-      const rows=await regionBackup(network,options);
-      if (rows.length) return rows;
+      rows=await regionBackup(network,options);
     } catch {
       console.warn('Kyiv region backup unavailable');
     }
-    throw error;
+    // A hidden table or unfamiliar warning explicitly blocks fallbacks.
+    if (rows===null) throw error;
+    if (rows?.length) return rows;
+    try {
+      return await compareCopies(options,{operator:network.id,sourceKind:'bude',
+        slug:'kyivska',id:'kyiv-region',name:'ДТЕК Київські регіональні електромережі',
+        budeSource:regionCopies.bude,gpvSource:regionCopies.gpv});
+    } catch { throw error; }
   }
   if (network.id==='dtek-kyiv') {
     const key=row=>row.date+':'+row.queue;

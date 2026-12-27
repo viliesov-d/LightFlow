@@ -173,13 +173,17 @@ test('Kyiv region refuses stale, unsuccessful, unrelated, incomplete or emergenc
     c=>c.lastUpdateStatus.at='2026-12-20T12:05:00.000Z',
     c=>c.fact.today=1797804000,
     c=>delete c.fact.data[1797717600]['GPV6.2'],
-    c=>c.fact.data[1797717600]['GPV4.2'][24]='maybe',
-    c=>c.attention={text:'Екстрені відключення'}
+    c=>c.fact.data[1797717600]['GPV4.2'][24]='maybe'
   ]) {
     const copy=regionalCopy();
     change(copy);
     await assert.rejects(region.collect({at,dates,fetcher:fallbackFetch(copy)}),/HTTP 403/);
   }
+  const warning=regionalCopy();
+  warning.attention={text:'Екстрені відключення'};
+  const withdrawn=await region.collect({at,dates,fetcher:fallbackFetch(warning)});
+  assert.equal(withdrawn.length,24);
+  assert.ok(withdrawn.every(r=>r.kind==='unknown' && !r.outages));
   const calls=[];
   const rows=await region.collect({at,dates,fetcher:async url=>{
     calls.push(url);

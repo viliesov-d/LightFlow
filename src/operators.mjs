@@ -23,7 +23,7 @@ import { collectCek, cekSource } from './dnipro.mjs';
 import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
 import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
 import { yasnoSource } from './kyiv-backup.mjs';
-import { dtekNetworks, collectDtek, regionBackupSource } from './dtek.mjs';
+import { dtekNetworks, collectDtek, regionCopies } from './dtek.mjs';
 import { dtekAddress, cekDirectory, lookupCek } from './dtek-cek-address.mjs';
 
 export {sources};
@@ -34,8 +34,7 @@ const alternateSources=new Map([
   ['vinnytsia',budeSource],
   ['rivne',rivneBackup],
   ['chernivtsi',chernivtsiBackup],
-  ['dtek-kyiv',yasnoSource],
-  ['dtek-kyiv-region',regionBackupSource]
+  ['dtek-kyiv',yasnoSource]
 ]);
 
 const adapters={
@@ -54,8 +53,9 @@ const adapters={
   }])),
   ...Object.fromEntries(dtekNetworks.map(network=>[network.id,{
     queues:network.queues, regions:[network.region],
-    maxRequests:alternateSources.has(network.id)?3:2,
-    links:[network.source,alternateSources.get(network.id)].filter(Boolean),
+    ...(network.id==='dtek-kyiv-region'
+      ? {maxRequests:5,backupSources:regionCopies,links:[network.source,...Object.values(regionCopies)]}
+      : {maxRequests:alternateSources.has(network.id)?3:2,links:[network.source,alternateSources.get(network.id)].filter(Boolean)}),
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
   chernivtsi:{

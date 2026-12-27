@@ -55,7 +55,7 @@ export function chooseSources(op,rows,date,queue,at) {
 }
 
 export function scheduleSources(op,copies,record,date,queue,at) {
-  if (op.copySources && copies) {
+  if ((op.copySources || op.backupSources) && copies) {
     const rows=copies.filter(c=>Array.isArray(c.queues?.[queue])).map(c=>({
       operator:op.id,date,queue,kind:'schedule',sourceKind:c.sourceKind,sourceUrl:c.sourceUrl,
       checkedAt:c.checkedAt,stale:c.stale,outages:c.queues[queue]

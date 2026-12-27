@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWorker, kyivClock, tomorrowOf, viewSchedule, syncSchedules} from '../src/worker.mjs';
+import {operators} from '../src/operators.mjs';
+
+// Exercise the Cherkasy heartbeat independently of the multi-network batch order.
+const cherkasy=operators.filter(op=>op.id==='cherkasy');
 
 class FakeKV {
   constructor() { this.values = new Map(); this.writes = []; }
@@ -103,7 +107,7 @@ test('rejects invalid date, inaccessible storage, unknown routes and write metho
 
 test('scheduled handler triggers sync in waitUntil', async () => {
   const env={SCHEDULES:new FakeKV()};
-  const worker=createWorker({now:instant,fetcher:makeFetcher(updated+initial)});
+  const worker=createWorker({operators:cherkasy,now:instant,fetcher:makeFetcher(updated+initial)});
   let task;
   await worker.scheduled({},env,{waitUntil(promise){task=promise;}});
   await task;
@@ -126,6 +130,7 @@ test('homepage provides a readable online view while retaining JSON API routes',
 test('scheduled sync leaves a visible health heartbeat even if source is unavailable', async () => {
   const env={SCHEDULES:new FakeKV()};
   const worker=createWorker({
+    operators:cherkasy,
     now:instant,
     fetcher: async () => {throw new Error('fetch failed: upstream blocked');}
   });
@@ -141,7 +146,7 @@ test('scheduled sync leaves a visible health heartbeat even if source is unavail
 
 test('successful cron persists a healthy diagnostic heartbeat', async () => {
   const env={SCHEDULES:new FakeKV()};
-  const worker=createWorker({now:instant,fetcher:makeFetcher(updated+initial)});
+  const worker=createWorker({operators:cherkasy,now:instant,fetcher:makeFetcher(updated+initial)});
   let pending;
   await worker.scheduled({},env,{waitUntil(promise){pending=promise;}});
   await pending;

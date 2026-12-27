@@ -228,6 +228,8 @@ ${catalogLoading}
     el('source-link').href=media||telegram ? url : operator.source;
     el('source-name').textContent=telegram ? 'Telegram обленерго'
       : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
+      : operator.id==='dtek-kyiv-region' && url===operator.links[2] ? 'Неофіційна копія · Буде світло'
+      : operator.id==='dtek-kyiv-region' && url===operator.links[3] ? 'Неофіційна копія · ГПВ-UA'
       : backup && operator.id==='chernivtsi' ? 'Неофіційна копія · Світлячок'
       : backup && ['vinnytsia','zaporizhzhia'].includes(operator.id) ? 'Неофіційна копія · Буде світло'
       : operator.id==='poltava' && url===operator.links[2] ? 'Неофіційна копія · ГПВ-UA'

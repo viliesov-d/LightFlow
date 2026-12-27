@@ -10,6 +10,7 @@ const at=new Date('2026-12-27T08:00:00Z');
 const stamp=m=>new Date(+at+m*60000).toISOString();
 const zp=operators.find(o=>o.id==='zaporizhzhia');
 const poltava=operators.find(o=>o.id==='poltava');
+const region=operators.find(o=>o.id==='dtek-kyiv-region');
 const blocked=()=>new Response(null,{status:403});
 
 function runtime(op) {
@@ -101,4 +102,41 @@ test('one GPV download covers both Poltava dates and preserves switching separat
   assert.equal((await app.read('1.1')).choices[0].expiresAt,stamp(18));
   day.events[1][2]='off';
   assert.ok((await poltava.collect({at,dates,fetcher})).every(r=>r.kind==='unknown'));
+});
+
+test('Kyiv region compares both copies, separates conflicts and respects emergency notices',async t=>{
+  t.mock.method(console,'error',()=>{});
+  const app=runtime(region);
+  const start=Date.parse(dates[0]+'T00:00:00+02:00');
+  const q=Object.fromEntries(QUEUES.map(queue=>[queue,'00'+'1'.repeat(46)]));
+  const props={dates,region:{slug:'kyiv-region',operator:'ДТЕК Київські регіональні електромережі',covered:true,
+    health:{status:'ok',stale:false,succeededAt:stamp(-3),attemptedAt:stamp(-3)}},
+    groups:QUEUES.map(group=>({group,days:[
+      {date:dates[0],status:'scheduled',length:1440,start,end:start+86400000,minutesOff:60,
+        intervals:[[0,60,'off']],events:[[start,start+3600000,'off']]},
+      {date:dates[1],status:'unknown',intervals:[],events:[]}
+    ]}))};
+  q['2.1']='1'.repeat(46)+'00';
+  let calls=0,attention=null;
+  const fetcher=async url=>{
+    calls++;
+    if (url===region.source) return blocked();
+    if (url.includes('githubusercontent')) return Response.json({attention});
+    if (url===region.backupSources.bude+'/_payload.json') return new Response(payload({
+      slug:'kyivska',ok:true,queues:QUEUES,fetchedAt:stamp(-2),
+      days:[{date:dates[0],status:'schedule',q},{date:dates[1],status:'not_published',q:{}}]
+    }));
+    assert.equal(url,region.backupSources.gpv);
+    return new Response('<script data-page="app" type="application/json">'+
+      JSON.stringify({component:'Region',props})+'</script>');
+  };
+  await app.sync(0,fetcher);
+  assert.equal(calls,4);
+  const choice=(await app.read('1.1')).choices[0];
+  assert.equal(choice.trust,'matched');
+  assert.equal(choice.checkedAt,stamp(-3));
+  assert.equal((await app.read('2.1')).choices.length,2);
+  attention={text:'Екстрені відключення'};
+  await assert.rejects(region.collect({at,dates,fetcher}));
+  assert.equal(calls,6);
 });

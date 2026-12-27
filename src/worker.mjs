@@ -187,7 +187,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         const sourcesFor=q=>scheduleSources(operator,check?.copies,readRecord(stored,check,operator,date,q),date,q,at);
         const scheduleFor=q=>{
           const record=readRecord(stored,check,operator,date,q);
-          if (withSources && operator.copySources && check?.copies && !check.copies.some(c=>c.queues[q])) {
+          if (withSources && check?.copies && !check.copies.some(c=>c.queues[q])) {
             const missing=check.copies.find(c=>c.unpublished && !c.stale);
             const age=at-Date.parse(missing?.checkedAt);
             if (age>=0 && age<FRESH_FOR_MS)
