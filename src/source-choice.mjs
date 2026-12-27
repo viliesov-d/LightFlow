@@ -9,11 +9,12 @@ const names=new Map([['gpv','ГПВ-UA'],['bude','Буде світло'],['svit
 function variant(op,row,date,queue,at) {
   if (row.kind!=='schedule' || row.operator!==op.id || row.queue!==queue || row.date!==date) return;
   if (!trustedSource(op,row.sourceUrl)) return;
-  if (!op.copySources && ['bude','gpv'].includes(row.sourceKind)) return;
+  const copies=op.copySources??op.backupSources;
+  if (!copies && ['bude','gpv'].includes(row.sourceKind)) return;
   const official=/^official(?:_|$)/.test(row.sourceKind);
   const name=official ? op.name : names.get(row.sourceKind);
   if (!name || (official && op.links.slice(1).includes(row.sourceUrl)) ||
-    (!official && (op.copySources?op.copySources[row.sourceKind]:op.links[1])!==row.sourceUrl)) return;
+    (!official && (copies?copies[row.sourceKind]:op.links[1])!==row.sourceUrl)) return;
   const time=Date.parse(row.checkedAt);
   if (!Number.isFinite(time) || time>+at) return;
   const until=time+(row.sourceKind==='svitlyachok'?svitlyachokLifetime:FRESH_FOR_MS);

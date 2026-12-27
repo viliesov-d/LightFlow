@@ -1,9 +1,11 @@
-import { kyivClock } from './kyiv-clock.mjs';
+import { kyivClock, FRESH_FOR_MS } from './kyiv-clock.mjs';
+import { gpv, parseIntervals } from './schedule-copies.mjs';
 import { copyTime } from './outage-copy.mjs';
 import { groups } from './kirovohrad.mjs';
 import { readText } from './source-text.mjs';
 
 export const poltavaSource='https://www.poe.pl.ua/disconnection/power-outages/';
+export const poltavaGpv='https://gpv-ua.com/poltavska-oblast';
 export const poltavaBackup='https://github.com/uapowerguardkit/outage-data-ua/blob/main/data/poltava.json';
 const mirror='https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/poltava.json';
 const months='січня лютого березня квітня травня червня липня серпня вересня жовтня листопада грудня'.split(' ');
@@ -101,13 +103,44 @@ async function backup(fetcher,at,date) {
   });
 }
 
-export async function collectPoltava({dates:[today,tomorrow],fetcher,at=new Date()}) {
-  // Two daily tables, today's emergency notices, at most one fallback.
+function gpvRows(copy,date) {
+  const index=copy.dates.indexOf(date);
+  if (index<0 || copy.queues.size!==groups.length) throw Error('Incomplete Poltava day');
+  return groups.map(queue=>{
+    const day=copy.queues.get(queue)[index];
+    const source={operator:'poltava',queue,date,sourceUrl:poltavaGpv,sourceKind:'gpv',
+      checkedAt:new Date(copy.time).toISOString()};
+    if (day.status==='unknown' && !day.events?.length && !day.intervals?.length)
+      return {...source,kind:'unknown',reason:'not_published'};
+    if (!(Date.parse(day.publishedAt)<=copy.time && Date.parse(day.changedAt)<=copy.time))
+      throw Error('Undated Poltava row');
+    return {...source,kind:'schedule',...parseIntervals(day,true,true)};
+  });
+}
+
+export async function collectPoltava({dates:[today,tomorrow],fetcher,at=new Date(),now=()=>at}) {
+  // Share one timestamped fallback across both days.
   const [current,next,alerts]=await Promise.allSettled([
     post(fetcher,'newgpv',today),tomorrow ? post(fetcher,'newgpv',tomorrow) : '',
     post(fetcher,'unloading',today).then(text=>emergency(text,today,kyivClock(at).minutes))
   ]);
   const rows=[];
+  async function downloadGpv() {
+    const body=await readText(await fetcher(poltavaGpv),1024*1024);
+    const checked=now();
+    const data=gpv(body,checked,'poltava','Полтаваобленерго');
+    if (data.failed || checked-data.time>=FRESH_FOR_MS) throw Error('Stale Poltava copy');
+    return data;
+  }
+  let copy;
+  async function fallback(date,error) {
+    try {
+      copy??=downloadGpv();
+      rows.push(...gpvRows(await copy,date));
+    } catch {
+      rows.push(...groups.map(queue=>({date,queue,kind:'unknown',reason:'source_unavailable',error})));
+    }
+  }
   if (alerts.value) {
     rows.push(...groups.map(queue=>({...official(today,queue),kind:'suspended'})));
   } else if (current.value?.includes('gpv-table') && alerts.status==='fulfilled') {
@@ -116,10 +149,10 @@ export async function collectPoltava({dates:[today,tomorrow],fetcher,at=new Date
   } else {
     try { rows.push(...await backup(fetcher,at,today)); }
     catch { console.warn('Poltava backup unavailable'); }
-    if (!rows.length) rows.push(...groups.map(queue=>({date:today,queue,kind:'unknown',
-      reason:'source_unavailable',error:current.reason??alerts.reason})));
+    if (!rows.length) await fallback(today,current.reason??alerts.reason);
   }
-  if (next.value?.trim()) {
+  if (next.status==='rejected') await fallback(tomorrow,next.reason);
+  else if (next.value?.trim()) {
     try { rows.push(...parsePoltava(next.value,tomorrow)); }
     catch { rows.push(...unverified(tomorrow)); }
   }

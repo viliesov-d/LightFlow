@@ -229,7 +229,8 @@ ${catalogLoading}
     el('source-name').textContent=telegram ? 'Telegram обленерго'
       : backup && operator.id==='dtek-kyiv' ? 'YASNO · Київ'
       : backup && operator.id==='chernivtsi' ? 'Неофіційна копія · Світлячок'
-      : backup && operator.id==='vinnytsia' ? 'Неофіційна копія · Буде світло'
+      : backup && ['vinnytsia','zaporizhzhia'].includes(operator.id) ? 'Неофіційна копія · Буде світло'
+      : operator.id==='poltava' && url===operator.links[2] ? 'Неофіційна копія · ГПВ-UA'
       : backup && ['dtek-kyiv-region','poltava','rivne'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
       : operator.name;
   }
@@ -517,7 +518,9 @@ ${catalogLoading}
       }
       if (data.choices?.length && data.queue===selectedQueue) { showChoices(data); return; }
       if(data.date!==date || data.queue!==selectedQueue || !validate(data)) {
-        const info=data.reason==='suspended' ? 'Дію графіка призупинено' :
+        const info=data.reason==='suspended' && data.sourceKind==='yasno' ? 'За даними YASNO, графік призупинено через екстрені відключення' :
+          data.reason==='suspended' ? 'Дію графіка призупинено' :
+          operator.id==='zaporizhzhia' && data.reason==='new_revision_not_verified' ? 'Для цієї підчерги немає підтверджених годин' :
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
           operator.copySources && data.reason==='new_revision_not_verified' ? 'Графік не підтверджено' :

@@ -5,7 +5,7 @@ import { collectCherkasy, isCherkasyArticle } from './cherkasy-collector.mjs';
 import { collectKirovohrad, groups, source } from './kirovohrad.mjs';
 import { addressIndex, addressLookup } from './kirovohrad-address.mjs';
 
-import { collectPoltava, poltavaSource, poltavaBackup } from './poltava.mjs';
+import { collectPoltava, poltavaSource, poltavaBackup, poltavaGpv } from './poltava.mjs';
 import { collectLviv, lvivSource } from './lviv.mjs';
 import { collectTernopil, ternopilRequests, ternopilSource } from './ternopil.mjs';
 import { collectPoweron } from './poweron.mjs';
@@ -18,7 +18,7 @@ import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
 import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
 import { collectAtomservice, atomSource } from './atomservice.mjs';
-import { collectZaporizhzhia, zaporizhzhiaSource } from './zaporizhzhia.mjs';
+import { collectWithBackup as collectZaporizhzhia, zaporizhzhiaSource, zaporizhzhiaBackup } from './zaporizhzhia.mjs';
 import { collectCek, cekSource } from './dnipro.mjs';
 import { zhytomyrSource, collectZhytomyr } from './zhytomyr.mjs';
 import { zhytomyrDirectory, lookupZhytomyr } from './zhytomyr-address.mjs';
@@ -34,7 +34,6 @@ const alternateSources=new Map([
   ['vinnytsia',budeSource],
   ['rivne',rivneBackup],
   ['chernivtsi',chernivtsiBackup],
-  ['poltava',poltavaBackup],
   ['dtek-kyiv',yasnoSource],
   ['dtek-kyiv-region',regionBackupSource]
 ]);
@@ -103,13 +102,14 @@ const adapters={
     addressUrl:mykolaivSource, notice:'Для споживачів Атомсервісу діє інший графік'
   },
   zaporizhzhia:{
-    maxRequests:2,
-    queues:QUEUES, regions:['UA2306'], links:[zaporizhzhiaSource],
+    maxRequests:3, backupSources:{bude:zaporizhzhiaBackup},
+    queues:QUEUES, regions:['UA2306'], links:[zaporizhzhiaSource,zaporizhzhiaBackup],
     collect:opt=>collectZaporizhzhia({...opt,queues:QUEUES}), addressUrl:zaporizhzhiaSource,
     notice:'Час відключень уже враховує 30 хвилин на перемикання'
   },
   poltava:{
-    queues:QUEUES, regions:['UA53'], links:[poltavaSource,poltavaBackup],
+    maxRequests:5, backupSources:{outage_data_ua:poltavaBackup,gpv:poltavaGpv},
+    queues:QUEUES, regions:['UA53'], links:[poltavaSource,poltavaBackup,poltavaGpv],
     collect:collectPoltava,
     addressUrl:'https://www.poe.pl.ua/disconnection/poshuk-vidkliuchennia-za-osobovym-rakhunkom/'
   },
@@ -143,6 +143,7 @@ export function trustedSource(operator,url) {
     const parsed=new URL(url);
     if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href!==url) return false;
     if (url===alternateSources.get(operator.id)) return true;
+    if (operator.backupSources && Object.values(operator.backupSources).includes(url)) return true;
     if (operator.copySources && Object.values(operator.copySources).includes(url)) return true;
     if (operator.id==='kharkiv') return url===kharkivSource || /^https:\/\/t\.me\/kharkivenergy\/\d+$/.test(url);
     if (operator.id==='cherkasy') return isCherkasyArticle(url) || /^https:\/\/t\.me\/pat_cherkasyoblenergo\/\d+$/.test(url);

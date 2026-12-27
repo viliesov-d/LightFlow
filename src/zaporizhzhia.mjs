@@ -1,7 +1,35 @@
 import { htmlToText, parseQueueIntervals, targetDateFromTitle } from './cherkasy.mjs';
 import { classifySyncError, readText } from './source-text.mjs';
+import { bude, tables } from './schedule-copies.mjs';
+import { FRESH_FOR_MS } from './kyiv-clock.mjs';
 
 export const zaporizhzhiaSource='https://www.zoe.com.ua/outage/';
+export const zaporizhzhiaBackup='https://budesvitlo.com.ua/grafik/zaporizka';
+
+export async function collectWithBackup(options) {
+  try { return await collectZaporizhzhia(options); }
+  catch (primaryError) {
+    const {fetcher,dates,queues,at=new Date(),now=()=>at}=options;
+    try {
+      const body=await readText(await fetcher(zaporizhzhiaBackup+'/_payload.json'),65536);
+      const checked=now();
+      const copy=bude(body,checked,'zaporizka');
+      if (checked-copy.time>=FRESH_FOR_MS) throw primaryError;
+      const days=tables(dates,copy,null,{bude:zaporizhzhiaBackup});
+      return dates.flatMap(date=>{
+        const [table]=days[date];
+        if (!table || (!table.unpublished && !Object.values(table.queues).some(row=>row.length)))
+          return queues.map(queue=>({date,queue,kind:'unknown',reason:'source_unavailable',error:primaryError}));
+        // The article lists affected queues only. An empty mirror row proves nothing.
+        return queues.map(queue=>({
+          operator:'zaporizhzhia',date,queue,sourceKind:'bude',sourceUrl:zaporizhzhiaBackup,checkedAt:table.checkedAt,
+          ...(table.queues[queue]?.length ? {kind:'schedule',outages:table.queues[queue]}
+            : {kind:'unknown',reason:table.unpublished?'not_published':'invalid_data'})
+        }));
+      });
+    } catch { throw primaryError; }
+  }
+}
 
 async function downloadPage(fetcher) {
   for (let attempt=1;;attempt++) {

@@ -34,7 +34,7 @@
 ## API v1
 
 Після розгортання:
-- `GET /health` — технічний стан сервера.
+- [`GET /health`](https://lightflow-api.lightflow-viliesov.workers.dev/health) — стан сервера й [перевірки всіх мереж](docs/web-operators.md#моніторинг-мереж).
 - `GET /api/v1/schedule` — графік на сьогодні (часова зона `Europe/Kyiv`).
 - `GET /api/v1/schedule?date=YYYY-MM-DD` — сьогодні або завтра.
 - `GET /api/v1/schedule?queue=6.2` — конкретна підчерга (1.1–6.2); без параметра — 1.1.

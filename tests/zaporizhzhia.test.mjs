@@ -52,7 +52,7 @@ test('two timeouts while reading the body keep the old check time and report sou
       controller.error(new DOMException('Interrupted','AbortError'));
     }}),later);
   }});
-  assert.equal(calls,2);
+  assert.equal(calls,3); // Two primary attempts, then a single independent copy.
   assert.equal(report[op.id][0].outcome,'retained_previous_until_stale');
   assert.ok(report[op.id].every(item=>item.reason==='source_timeout'));
   assert.equal((await env.SCHEDULES.get(CHECKS))[dayKey(op.id,dates[0])].times['1.1'],at.toISOString());
@@ -120,7 +120,7 @@ test('permanent errors, rate limits, stale and unrelated pages fail without retr
     new Response('',{status:403}),new Response('',{status:429}),new Response('',{status:503,headers:{'Retry-After':'120'}})]) {
     let calls=0;
     await assert.rejects(op.collect({dates,at,fetcher:async()=>{calls++;return page;}}));
-    assert.equal(calls,1);
+    assert.equal(calls,2); // No primary retry. Still try the independent copy.
   }
 });
 

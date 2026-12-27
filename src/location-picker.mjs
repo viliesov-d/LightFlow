@@ -662,7 +662,9 @@ export const pickerScript = String.raw`
     const queues = queuesFor(place);
     if (queues.length && queues.every(q=>!Array.isArray(data.queues[q]))) {
       const all=reason=>queues.every(q=>data.reasons?.[q]===reason);
-      const status=all('suspended') ? 'Дію графіка призупинено'
+      const status=all('suspended') && operator.id==='dtek-kyiv' ? 'За даними YASNO, графік призупинено через екстрені відключення'
+        : all('suspended') ? 'Дію графіка призупинено'
+        : all('source_unavailable') ? 'Не вдалося оновити графік. Спробуйте пізніше.'
         : operator.copySources && all('not_published') ? missingCopyMessage()
         : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
         : all('not_published') && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
@@ -673,6 +675,7 @@ export const pickerScript = String.raw`
     const possible=['mykolaiv','chernivtsi','atomservice'].includes(operator.id);
     message(el('overview-info'),operator.id==='chernivtsi'
       ? 'Оберіть групу, щоб побачити також час можливого відключення (МЗ у графіку оператора).'
+      : operator.id==='poltava' ? 'Блакитним позначено час перемикань.'
       : operator.id==='atomservice'
       ? 'Фіолетовим позначено можливі відключення, блакитним — перемикання.'
       : possible

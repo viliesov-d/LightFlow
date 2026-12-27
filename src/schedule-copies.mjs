@@ -61,27 +61,28 @@ export function gpv(html,at,id,name) {
   return {time:timestamp(health.succeededAt,at),dates,queues,failed,id};
 }
 
-function parseIntervals(day,emptyAllowed) {
+export function parseIntervals(day,emptyAllowed,allowSwitching=false) {
   check(day?.status==='scheduled' && day.length===1440 && Number.isSafeInteger(day.start) &&
     Number.isSafeInteger(day.end) && day.end-day.start===86400000 &&
     day.start%60000===0 && kyivClock(new Date(day.start)).date===day.date &&
     kyivClock(new Date(day.start)).minutes===0 && Array.isArray(day.intervals) &&
     (day.intervals.length>0 || emptyAllowed) && Array.isArray(day.events) && day.events.length===day.intervals.length);
   let minutes=0;
-  const outages=day.intervals.map((range,i)=>{
+  const outages=[],switching=[];
+  day.intervals.forEach((range,i)=>{
     const [start,end,state]=range;
-    check(Array.isArray(range) && range.length===3 && state==='off' &&
+    check(Array.isArray(range) && range.length===3 && (state==='off' || allowSwitching && state==='maybe') &&
       Number.isInteger(start) && Number.isInteger(end) && start>=0 && start<end &&
       end<=1440 && start%30===0 && end%30===0);
     const event=day.events[i];
     check(Array.isArray(event) && event.length===3 && event[0]===day.start+start*60000 &&
-      event[1]===day.start+end*60000 && event[2]==='off');
+      event[1]===day.start+end*60000 && event[2]===state);
     minutes+=end-start;
-    return {start:clockOf(start),end:clockOf(end)};
+    (state==='off'?outages:switching).push({start:clockOf(start),end:clockOf(end)});
   });
-  groupDay(outages);
+  groupDay(outages,switching);
   check(day.minutesOff===minutes);
-  return {outages};
+  return {outages,switching};
 }
 
 // Each source has its own clock. A missing or failed feed cannot refresh its peer.

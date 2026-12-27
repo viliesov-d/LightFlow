@@ -1,5 +1,6 @@
 import { groupDay } from './periods.mjs';
-import { kyivClock, tomorrowOf } from './kyiv-clock.mjs';
+import { kyivClock, tomorrowOf, FRESH_FOR_MS } from './kyiv-clock.mjs';
+import { svitlyachokLifetime } from './chernivtsi.mjs';
 import { operators as activeOperators, trustedSource } from './operators.mjs';
 import { classifySyncError } from './source-text.mjs';
 
@@ -80,15 +81,69 @@ function mergeCopies(current,previous=[]) {
   return [...copies.values()];
 }
 
-async function saveDay(kv,operator,date,rows,checks,now,sources) {
+// Record one clock per distinct source, not another copy of the tables.
+function monitorDay(byQueue,copies,attemptedAt,error,previous,httpStatus) {
+  const clocks=new Map();
+  let suspended=0,unpublished=0,invalid=0;
+  for (const [queue,record] of Object.entries(byQueue)) {
+    const row=copies ? copies.filter(c=>Array.isArray(c.queues[queue]))
+      .sort((a,b)=>Number(!!a.stale)-Number(!!b.stale) || b.checkedAt.localeCompare(a.checkedAt))[0]
+      : record.kind==='schedule'?record:null;
+    if (row) {
+      const {sourceKind,checkedAt}=row;
+      const key=sourceKind+checkedAt+!!row.stale;
+      if (!clocks.has(key)) clocks.set(key,{sourceKind,checkedAt,stale:!!row.stale,count:0});
+      clocks.get(key).count++;
+    } else if (record.reason==='suspended') suspended++;
+    else if (record.reason==='not_published') unpublished++;
+    else invalid++;
+  }
+  const sources=[...clocks.values()];
+  const available=sources.some(s=>!s.stale && Date.parse(attemptedAt)-Date.parse(s.checkedAt)<
+    (s.sourceKind==='svitlyachok'?svitlyachokLifetime:FRESH_FOR_MS));
+  const failed=!!error && !(copies && available) || !suspended && !available && (invalid>0 || sources.length>0);
+  const reason=failed ? error??(sources.length?'stale':'invalid_data')
+    : suspended?'suspended':!sources.length?'not_published':invalid+unpublished?'partial':null;
+  return {attemptedAt,sources,reason,httpStatus,failures:failed?(previous?.failures??0)+1:0};
+}
+
+export function operatorHealth(operators,checks,at) {
+  const today=kyivClock(at).date;
+  const alerts=[],networks={};
+  const age=stamp=>Math.max(0,Math.floor((at-Date.parse(stamp))/60000));
+  for (const operator of operators) {
+    const days=networks[operator.id]={};
+    for (const date of [today,tomorrowOf(today)]) {
+      const monitor=checks?.[dayKey(operator.id,date)]?.monitor;
+      const {attemptedAt=null,sources=[],reason='not_seen',failures=0,httpStatus}=monitor??{};
+      let fresh=0,stale=0;
+      for (const source of sources) {
+        const limit=source.sourceKind==='svitlyachok'?svitlyachokLifetime:FRESH_FOR_MS;
+        if (source.stale || at-Date.parse(source.checkedAt)>=limit) stale+=source.count;
+        else fresh+=source.count;
+      }
+      const missed=attemptedAt && age(attemptedAt)>=16;
+      const alert=!!missed || failures>=2;
+      const status=missed?'sync_overdue':!fresh && stale && !failures?'stale':reason;
+      if (alert) alerts.push({operator:operator.id,date,reason:status});
+      days[date]={attemptedAt,total:operator.queues.length,fresh,stale,reason:status,failures,alert,httpStatus,
+        sources:sources.map(({sourceKind,checkedAt,count})=>({sourceKind,checkedAt,count,ageMinutes:age(checkedAt)}))};
+    }
+  }
+  return {networks,alerts};
+}
+
+async function saveDay(kv,operator,date,rows,checks,now,sources,httpStatus) {
   const key=dayKey(operator.id,date);
   const stored=await kv.get(key,'json');
   const byQueue={},times={};
-  let changed=!stored?.snapshot, history=false, report;
+  let changed=!stored?.snapshot, history=false, report, error, received=false;
   for (const queue of operator.queues) {
     const previous=readRecord(stored,checks[key],operator,date,queue);
     const matches=rows.filter(row=>row.date===date && row.queue===queue);
     const row=matches.length>1 ? {} : matches[0];
+    if (row?.reason==='source_unavailable') error=row.error?classifySyncError(row.error):row.reason;
+    else if (row) received=true;
     const record=normalize(row,previous,operator,date,queue);
     const retained=record===previous;
     const revised=!sameContent(previous,record);
@@ -120,7 +175,9 @@ async function saveDay(kv,operator,date,rows,checks,now,sources) {
     }
   }
   const copies=sources && mergeCopies(sources,checks[key]?.copies);
-  checks[key]={snapshot,savedAt,times,...(copies?{copies}:{})};
+  const monitor=monitorDay(byQueue,copies,now,received?null:error,checks[key]?.monitor,httpStatus);
+  if (monitor.failures===2) console.error(JSON.stringify({operator:operator.id,date,alert:monitor.reason}));
+  checks[key]={snapshot,savedAt,times,monitor,...(copies?{copies}:{})};
   return report;
 }
 
@@ -152,11 +209,13 @@ export async function syncOperators(env,{at=new Date(),now=()=>at,fetcher=fetch,
   async function runSlot() {
     for (const operator of pending) {
       let calls=0;
-      let rows,sources;
+      let rows,sources,httpStatus;
       try {
-        rows=await operator.collect({at,now,dates,kv,onSources:tables=>{sources=tables;},fetcher:(url,opts)=>{
+        rows=await operator.collect({at,now,dates,kv,onSources:tables=>{sources=tables;},fetcher:async(url,opts)=>{
           if (++calls>requestLimit(operator)) throw Error('Source request limit');
-          return fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
+          const response=await fetcher(url,{...opts,redirect:'manual',signal:opts?.signal??AbortSignal.timeout(12000)});
+          if (response?.ok===false) httpStatus??=response.status;
+          return response;
         }});
       } catch (error) {
         rows=dates.flatMap(date=>operator.queues.map(queue=>({
@@ -165,7 +224,7 @@ export async function syncOperators(env,{at=new Date(),now=()=>at,fetcher=fetch,
       }
       try {
         const report=[];
-        for (const date of dates) report.push(await saveDay(kv,operator,date,rows,checks,at.toISOString(),sources?.[date]));
+        for (const date of dates) report.push(await saveDay(kv,operator,date,rows,checks,at.toISOString(),sources?.[date],httpStatus));
         reports[operator.id]=report;
       } catch(error) {
         reports[operator.id]=dates.map(date=>({date,outcome:'source_error',reason:classifySyncError(error)}));

@@ -5,7 +5,7 @@ import { manifestResponse, touchIconResponse } from './app-assets.mjs';
 import { groupDay, minuteOf } from './periods.mjs';
 import { QUEUE } from './cherkasy.mjs';
 import { operators as liveOperators, QUEUES } from './operators.mjs';
-import { CHECKS, dayKey, readRecord, syncOperators } from './operator-sync.mjs';
+import { CHECKS, dayKey, readRecord, syncOperators, operatorHealth } from './operator-sync.mjs';
 import { kyivClock, tomorrowOf, FRESH_FOR_MS } from './kyiv-clock.mjs';
 import { svitlyachokLifetime } from './chernivtsi.mjs';
 import { scheduleSources } from './source-choice.mjs';
@@ -150,10 +150,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           service: 'lightflow', status: 'not_configured', serverTime: at.toISOString()
         }, 503);
         try {
-          const monitor = await env.SCHEDULES.get(MONITOR_KEY, 'json');
+          const [monitor,checks]=await Promise.all([MONITOR_KEY,CHECKS].map(key=>env.SCHEDULES.get(key,'json')));
           return jsonResponse({
             service: 'lightflow', status: 'configured', serverTime: at.toISOString(),
-            sync: monitor ?? {status: 'not_seen'}
+            sync: monitor ?? {status: 'not_seen'}, ...operatorHealth(operators,checks,at)
           });
         } catch (error) {
           console.error('LightFlow health KV read failed:', String(error));
@@ -210,14 +210,15 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
             const spans=periods?.filter(p=>p.state==='possible_off' || p.state==='switching');
             if (spans?.length) alerts[queue]=spans;
           };
-          if (operator.id==='atomservice' && !withSources) {
+          const showAlerts=operator.id==='atomservice' || operator.id==='poltava';
+          if (showAlerts && !withSources) {
             for (const view of views) addAlerts(view.queue,view.periods);
           }
           if (withSources) for (const q of operator.queues) {
             const result=sourcesFor(q);
             if (!result) continue;
             const first=result.choices[0];
-            if (operator.id==='atomservice') addAlerts(q,first.periods);
+            if (showAlerts) addAlerts(q,first.periods);
             if (result.choices.length===1) {
               const {name,trust,refs,checkedAt,stale}=first;
               summaries.push({name,trust,refs,checkedAt,stale});
@@ -235,9 +236,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           }
           const expiresAt=views.map(expiry).concat(deadlines).filter(Boolean).sort()[0]??null;
           const backup=views.find(v=>v.sourceKind==='vinnytsia_copy' ||
+            (v.sourceKind==='yasno' && v.reason==='suspended') ||
             (operator.id==='rivne' && v.reason==='not_published' && v.sourceKind==='outage_data_ua') ||
-            (v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok'].includes(v.sourceKind)));
-          const showTime=backup && (operator.id==='rivne' || ['svitlyachok','vinnytsia_copy'].includes(backup.sourceKind));
+            (v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok','gpv','bude'].includes(v.sourceKind)));
+          const showTime=backup && (operator.backupSources || operator.id==='rivne' || ['svitlyachok','vinnytsia_copy'].includes(backup.sourceKind));
           const sharedSource=summaries.length===operator.queues.length &&
             summaries.every(s=>JSON.stringify(s)===JSON.stringify(summaries[0])) ? summaries[0] : null;
           return jsonResponse({...identity,queues,reasons,expiresAt,

@@ -37,9 +37,11 @@ export async function kyivBackup({fetcher,dates},queues) {
       const {date,minutes}=kyivClock(instant);
       if (date!==day.date.slice(0,10)) continue;
       if (minutes!==0 || !dates.includes(date)) continue;
+      const suspended=day.status==='EmergencyShutdowns' && Array.isArray(day.slots) && !day.slots.length;
       const outages=decode(day);
       const id=date+':'+queue;
-      if (outages) rows.set(id,rows.has(id) ? null : {operator:'dtek-kyiv',date,queue,outages,kind:'schedule',
+      if (suspended || outages) rows.set(id,rows.has(id) ? null : {operator:'dtek-kyiv',date,queue,
+        ...(suspended?{kind:'suspended'}:{kind:'schedule',outages}),
         sourceKind:'yasno',sourceUrl:yasnoSource});
     }
   }

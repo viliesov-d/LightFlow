@@ -139,6 +139,15 @@ test('only Kyiv city can fall back to complete dated YASNO schedules after an un
   assert.ok(!trustedSource(active('dtek-kyiv-region'),rows[0].sourceUrl));
   await assert.rejects(active('dtek-kyiv-region').collect({fetcher,dates}));
 });
+test('Kyiv reports dated emergency suspensions without fabricating an all-clear',async()=>{
+  const day={status:'EmergencyShutdowns',date:'2026-12-20T00:00:00+02:00',slots:[]};
+  const fetcher=async url=>url.startsWith('https://app.yasno.ua/') ? Response.json({
+    '1.1':{today:day},'2.1':{today:{...day,slots:[{type:'Definite'}]}},
+    '3.1':{today:{...day,date:'2026-12-19T00:00:00+02:00'}}
+  }) : new Response(null,{status:403});
+  const rows=await active('dtek-kyiv').collect({fetcher,dates});
+  assert.deepEqual(rows.map(r=>[r.queue,r.kind,r.outages]),[['1.1','suspended',undefined]]);
+});
 const region=active('dtek-kyiv-region');
 const copyUrl='https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json';
 function regionalCopy() {
