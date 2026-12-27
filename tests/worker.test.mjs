@@ -154,4 +154,29 @@ test('successful cron persists a healthy diagnostic heartbeat', async () => {
   const monitor=(await health.json()).sync;
   assert.equal(monitor.status,'ok');
   assert.equal(monitor.outcomes[0].outcome,'verified');
+  assert.equal(env.SCHEDULES.writes.filter(k=>k.startsWith('monitor:')).length,0);
+});
+
+test('an exceptional receipt failure stays visible until the next successful heartbeat',async t=>{
+  t.mock.method(console,'error',()=>{});
+  const env={SCHEDULES:new FakeKV()};
+  let time=instant();
+  const worker=createWorker({operators:cherkasy,now:()=>time,fetcher:makeFetcher(updated+initial)});
+  const put=env.SCHEDULES.put.bind(env.SCHEDULES);
+  async function tick(fail) {
+    env.SCHEDULES.put=async (key,value)=>{
+      if (fail && key.startsWith('checks:')) throw Error('failed receipt');
+      return put(key,value);
+    };
+    time=new Date(+time+480000);
+    let task;
+    await worker.scheduled({},env,{waitUntil(promise){task=promise;}});
+    await task;
+    const result=await worker.fetch(new Request('https://local.test/health'),env);
+    return (await result.json()).sync;
+  }
+  assert.equal((await tick(false)).status,'ok');
+  assert.equal((await tick(true)).reason,'sync_failed');
+  assert.equal((await tick(false)).status,'ok');
+  assert.equal(env.SCHEDULES.writes.filter(k=>k.startsWith('monitor:')).length,1);
 });

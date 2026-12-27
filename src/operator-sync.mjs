@@ -7,6 +7,7 @@ import { classifySyncError } from './source-text.mjs';
 export const CHECKS='checks:operators:v2';
 const ttl={expirationTtl:604800};
 const isCopy=row=>['outage_data_ua','svitlyachok','vinnytsia_copy','bude','gpv'].includes(row.sourceKind);
+const pending=row=>row?.kind==='unknown' && ['not_published','source_unavailable'].includes(row.reason);
 
 // Preserve the existing Cherkasy key and its top-level 1.1 record for rollback.
 export const dayKey=(id,date)=>id==='cherkasy'
@@ -26,6 +27,13 @@ export function readRecord(stored,check,operator,date,queue) {
     return record;
   }
   const checkedAt=check?.times?.[queue];
+  const status=check?.pending;
+  if (status && pending(record) && checkedAt && status.revisions[queue]!=null) {
+    if (status.sourceUrl && !trustedSource(operator,status.sourceUrl)) return null;
+    const {revisions,...fields}=status;
+    return {operator:operator.id,region:operator.id,date,queue,kind:'unknown',...fields,
+      revision:revisions[queue],checkedAt};
+  }
   return checkedAt ? {...record,checkedAt} : record;
 }
 
@@ -168,6 +176,18 @@ async function saveDay(kv,operator,date,rows,checks,now,sources,httpStatus) {
     }
   }
   let snapshot=stored?.snapshot, savedAt=stored?.savedAt;
+  // A missing publication and a failed check often alternate for hours.
+  // Only overlay a uniform pending day on another pending day of the same
+  // generation. Publishing, withdrawing or suspending always writes the table.
+  let status;
+  const firstRow=byQueue[operator.queues[0]];
+  if (snapshot && snapshot===checks[key]?.snapshot && (changed || checks[key].pending) &&
+      pending(firstRow) && operator.queues.every(q=>pending(stored.byQueue?.[q]) && sameContent(firstRow,byQueue[q]))) {
+    const {reason,sourceKind,sourceUrl,publishedAtLocal}=firstRow;
+    status={reason,sourceKind,sourceUrl,publishedAtLocal,
+      revisions:Object.fromEntries(operator.queues.map(q=>[q,byQueue[q].revision]))};
+    changed=false;
+  }
   if (changed) {
     snapshot=crypto.randomUUID();
     savedAt=now;
@@ -189,7 +209,7 @@ async function saveDay(kv,operator,date,rows,checks,now,sources,httpStatus) {
   }
   const monitor=monitorDay(byQueue,copies,now,received?null:error,checks[key]?.monitor,httpStatus);
   if (monitor.failures===2) console.error(JSON.stringify({operator:operator.id,date,alert:monitor.reason}));
-  checks[key]={snapshot,savedAt,times,monitor,...(copies?{copies}:{})};
+  checks[key]={snapshot,savedAt,times,monitor,...(status?{pending:status}:{}),...(copies?{copies}:{})};
   return report;
 }
 
@@ -247,6 +267,13 @@ export async function syncOperators(env,{at=new Date(),now=()=>at,fetcher=fetch,
     }
   }
   await Promise.all(Array.from({length:Math.min(3,due.length)},runSlot));
+  // Preserve the original /health.sync contract inside the existing cron write.
+  const outcomes=reports.cherkasy;
+  if (outcomes) {
+    const failed=outcomes.every(item=>item.outcome==='source_error' || item.outcome==='retained_previous_until_stale');
+    checks.sync={checkedAt:at.toISOString(),status:failed?'error':'ok',
+      reason:failed?(outcomes[0].reason??'source_unavailable'):null,outcomes};
+  } else if (prior?.sync) checks.sync=prior.sync;
   if (due.length) await kv.put(CHECKS,JSON.stringify(checks),ttl);
   return reports;
 }

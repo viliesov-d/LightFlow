@@ -15,7 +15,7 @@ import { collectKharkiv, kharkivSource } from './kharkiv.mjs';
 import { collectVinnytsia, vinnytsiaSource, budeSource, gpvSource } from './vinnytsia.mjs';
 import { copiedNetwork } from './northern-schedules.mjs';
 import { collectKhmelnytskyi, khmelnytskyiSource } from './khmelnytskyi.mjs';
-import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup } from './chernivtsi.mjs';
+import { collectChernivtsi, chernivtsiSource, chernivtsiGroups, chernivtsiBackup, chernivtsiGpv } from './chernivtsi.mjs';
 import { collectMykolaiv, mykolaivSource } from './mykolaiv.mjs';
 import { collectAtomservice, atomSource } from './atomservice.mjs';
 import { collectWithBackup as collectZaporizhzhia, zaporizhzhiaSource, zaporizhzhiaBackup } from './zaporizhzhia.mjs';
@@ -33,7 +33,6 @@ export const QUEUES=Object.freeze(Array.from({length:12},(_,i)=>Math.floor(i/2)+
 const alternateSources=new Map([
   ['vinnytsia',budeSource],
   ['rivne',rivneBackup],
-  ['chernivtsi',chernivtsiBackup],
   ['dtek-kyiv',yasnoSource]
 ]);
 
@@ -59,8 +58,9 @@ const adapters={
     collect:options=>collectDtek(network,options), ...dtekAddress(network)
   }])),
   chernivtsi:{
-    queues:chernivtsiGroups, regions:['UA73'], links:[chernivtsiSource,chernivtsiBackup],
-    collect:collectChernivtsi, maxRequests:2, addressUrl:'https://oblenergo.cv.ua/shutdowns-search/'
+    queues:chernivtsiGroups, regions:['UA73'], links:[chernivtsiSource,chernivtsiBackup,chernivtsiGpv],
+    backupSources:{svitlyachok:chernivtsiBackup,gpv:chernivtsiGpv},
+    collect:collectChernivtsi, maxRequests:3, addressUrl:'https://oblenergo.cv.ua/shutdowns-search/'
   },
   khmelnytskyi:{
     queues:QUEUES, regions:['UA68'], links:[khmelnytskyiSource],

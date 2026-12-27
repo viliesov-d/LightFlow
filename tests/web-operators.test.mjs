@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorker } from '../src/worker.mjs';
 import { catalog } from '../web-data/ukraine.mjs';
 import { sources, operators, QUEUES } from '../src/operators.mjs';
-import { syncOperators } from '../src/operator-sync.mjs';
+import { CHECKS, dayKey, syncOperators } from '../src/operator-sync.mjs';
 
 const time = new Date('2026-12-20T09:30:00Z');
 const date = '2026-12-20', next = '2026-12-21';
@@ -115,6 +115,49 @@ test('unchanged intervals share one freshness write, an outage only ages the aff
   assert.equal((await get(url('south'),later(37))).data.state,'scheduled_on');
 });
 
+test('pending changes use only receipts until publication, withdrawal or suspension',async()=>{
+  const {sync,env,a,get}=setup();
+  const collect=a.collect;
+  const kv=env.SCHEDULES, key=dayKey(a.id,date);
+  const pending=async()=>a.queues.map(queue=>({operator:a.id,queue,date,kind:'unknown',
+    reason:'not_published',sourceUrl:a.source,sourceKind:'official_table'}));
+  a.collect=pending;
+  await sync(time);
+  const original=await kv.get(key);
+  kv.writes=[];
+  for (let n=1;n<=20;n++) {
+    a.collect=n%2?async()=>a.queues.map(queue=>({date,queue,kind:'unknown',reason:'source_unavailable'})):pending;
+    await sync(later(n*4));
+    const row=(await get(url(a.id),later(n*4))).data;
+    assert.equal(row.reason,n%2?'source_unavailable':'not_published');
+    assert.equal(row.sourceUrl,n%2?null:a.source);
+    assert.equal(row.checkedAt,later(n*4).toISOString());
+  }
+  assert.deepEqual(kv.writes,Array(20).fill(CHECKS));
+  assert.deepEqual(await kv.get(key),original);
+  const delayed=kv.map.get(CHECKS);
+  a.collect=collect;
+  await sync(later(84));
+  assert.ok(kv.writes.includes(key));
+  assert.ok(kv.writes.some(k=>k.startsWith('version:v2:north:')));
+  assert.equal((await kv.get(key)).byQueue['1.1'].revision,22);
+  assert.ok(!(await kv.get(CHECKS))[key].pending);
+  const current=kv.map.get(CHECKS);
+  kv.map.set(CHECKS,delayed);
+  assert.equal((await get(url(a.id),later(84))).data.kind,'schedule');
+  kv.map.set(CHECKS,current);
+  a.collect=pending;
+  kv.writes=[];
+  await sync(later(88));
+  assert.ok(kv.writes.includes(key));
+  assert.equal((await get(url(a.id),later(88))).data.reason,'not_published');
+  a.collect=async()=>a.queues.map(queue=>({operator:a.id,date,queue,kind:'suspended',sourceUrl:a.source}));
+  kv.writes=[];
+  await sync(later(92));
+  assert.ok(kv.writes.includes(key));
+  assert.equal((await get(url(a.id),later(92))).data.reason,'suspended');
+});
+
 test('a verified suspension, an empty day and no publication are distinct',async()=>{
   const {sync,get,a}=setup();
   const collect=a.collect;
@@ -182,6 +225,8 @@ test('daily sync models bounded requests, KV writes and freshness without live t
   assert.equal(pair.maxAgeMinutes,4);
   const current=await simulate(operators.length,operators);
   assert.equal(current.maxAgeMinutes,8);
+  assert.equal(current.monitor,0);
+  assert.equal(current.writes,current.checks+current.schedules+current.history);
   assert.equal(current.requests,180*operators.reduce((sum,op)=>sum+(op.maxRequests??4),0));
   assert.ok(current.peakRequests<=48);
   assert.ok(current.writes+32<1000);

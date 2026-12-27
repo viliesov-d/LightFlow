@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chernivtsiGroups, collectChernivtsi, chernivtsiSource, chernivtsiBackup } from '../src/chernivtsi.mjs';
+import { chernivtsiGroups, collectChernivtsi, chernivtsiSource, chernivtsiBackup, chernivtsiGpv } from '../src/chernivtsi.mjs';
 import { viewSchedule, createWorker } from '../src/worker.mjs';
 import { syncOperators } from '../src/operator-sync.mjs';
 import { operators, trustedSource } from '../src/operators.mjs';
@@ -96,4 +96,59 @@ test('Chernivtsi API shows the original copy timestamp and expiry, then returns 
   assert.equal(direct.sourceUrl,chernivtsiSource);
   assert.equal(direct.expiresAt,'2026-12-26T10:34:02.000Z');
   assert.deepEqual(direct.outages,[]);
+});
+
+function gpvPage() {
+  const stamp=new Date(+at-5*60000).toISOString();
+  const region={slug:'chernivtsi',operator:'Чернівціобленерго',covered:true,
+    health:{status:'ok',stale:false,succeededAt:stamp,attemptedAt:stamp}};
+  const groups=chernivtsiGroups.map(group=>({group,days:dates.map(date=>{
+    const start=Date.parse(date+'T00:00:00+02:00');
+    return {date,start,end:start+86400000,length:1440,status:'unknown',publishedAt:null,changedAt:null,
+      events:[],intervals:[],minutesOff:0};
+  })}));
+  const props={dates,groups,region};
+  const fetcher=async url=>{
+    if (url===chernivtsiSource) return new Response(null,{status:403});
+    if (url!==chernivtsiGpv) return Response.json({...snapshot(),checked:'2026-12-25T23:34:00+02:00'});
+    return new Response('<script data-page="app" type="application/json">'+
+      JSON.stringify({component:'Region',props})+'</script>');
+  };
+  return {groups,region,fetcher,stamp};
+}
+
+test('a fresh GPV check distinguishes unpublished days from explicit schedules and MZ',async()=>{
+  const {groups,fetcher,stamp}=gpvPage();
+  const rows=await collectChernivtsi({at,dates,fetcher});
+  assert.equal(rows.length,24);
+  assert.ok(rows.every(r=>r.reason==='not_published' && r.checkedAt===stamp && !r.outages));
+  assert.ok(trustedSource(op,chernivtsiGpv));
+  assert.ok(!trustedSource(op,chernivtsiGpv+'/ukrzaliznytsia'));
+  const day=groups[11].days[0],start=day.start;
+  for (const g of groups) Object.assign(g.days[0],{status:'scheduled',publishedAt:stamp,changedAt:stamp});
+  Object.assign(day,{intervals:[[1260,1320,'off'],[1320,1350,'maybe']],minutesOff:90,
+    events:[[start+1260*60000,start+1320*60000,'off'],[start+1320*60000,start+1350*60000,'maybe']]});
+  const data=await collectChernivtsi({at,dates,fetcher});
+  assert.deepEqual(data[0].outages,[]);
+  assert.equal(data[11].queue,'12');
+  assert.deepEqual(data[11].outages,[{start:'21:00',end:'22:00'}]);
+  assert.deepEqual(data[11].possible,[{start:'22:00',end:'22:30'}]);
+  assert.equal(viewSchedule(data[11],dates[0],at,'12',op.id).totalOutageMinutes,60);
+  assert.equal(viewSchedule(data[11],dates[0],new Date(+at+15*60000),'12',op.id).reason,'stale');
+  assert.equal(data[12].reason,'not_published');
+  day.events[1][2]='off';
+  await assert.rejects(collectChernivtsi({at,dates,fetcher}));
+});
+
+test('GPV rejects incomplete, stale, undated, foreign or ambiguous Chernivtsi data',async()=>{
+  for (const mutate of [
+    p=>p.groups.pop(),p=>p.groups[0].group='1.1',p=>p.groups[0].group='2',
+    p=>p.region.slug='chernihiv',p=>p.region.health.stale=true,p=>p.region.notice='ГАВ',
+    p=>p.groups[2].days[0].status='scheduled',p=>p.groups[1].days[0].intervals=[[0,60,'off']],
+    p=>p.region.health.succeededAt=p.region.health.attemptedAt=new Date(+at-1200000).toISOString()
+  ]) {
+    const page=gpvPage();
+    mutate(page);
+    await assert.rejects(collectChernivtsi({at,dates,fetcher:page.fetcher}),/HTTP 403/);
+  }
 });

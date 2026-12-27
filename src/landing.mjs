@@ -232,7 +232,7 @@ ${catalogLoading}
       : operator.id==='dtek-kyiv-region' && url===operator.links[3] ? 'Неофіційна копія · ГПВ-UA'
       : backup && operator.id==='chernivtsi' ? 'Неофіційна копія · Світлячок'
       : backup && ['vinnytsia','zaporizhzhia'].includes(operator.id) ? 'Неофіційна копія · Буде світло'
-      : operator.id==='poltava' && url===operator.links[2] ? 'Неофіційна копія · ГПВ-UA'
+      : ['poltava','chernivtsi'].includes(operator.id) && url===operator.links[2] ? 'Неофіційна копія · ГПВ-UA'
       : backup && ['dtek-kyiv-region','poltava','rivne'].includes(operator.id) ? 'Неофіційна копія · outage-data-ua'
       : operator.name;
   }
@@ -484,7 +484,7 @@ ${catalogLoading}
 
   function showChecked(data) {
     const time=data.checkedAt ? stamp.format(new Date(data.checkedAt)) : '';
-    const copy=['chernivtsi','rivne','vinnytsia'].includes(operator.id) && data.sourceUrl===operator.links[1];
+    const copy=['chernivtsi','rivne','vinnytsia'].includes(operator.id) && operator.links.slice(1).includes(data.sourceUrl);
     el('updated').textContent=time?(copy?'Перевірено ':'Оновлено ')+time:'';
     el('updated').dataset.time=time;
   }
@@ -525,13 +525,15 @@ ${catalogLoading}
           operator.id==='zaporizhzhia' && data.reason==='new_revision_not_verified' ? 'Для цієї підчерги немає підтверджених годин' :
           data.reason==='stale' ? 'Графік уточнюється' :
           data.reason==='source_unavailable' ? 'Не вдалося оновити графік' :
+          operator.id==='chernivtsi' && data.reason==='not_published' ? bukovynaPending(data) :
           operator.copySources && data.reason==='new_revision_not_verified' ? 'Графік не підтверджено' :
           operator.copySources && data.reason==='not_published' ? missingCopyMessage() :
           tomorrow && data.reason==='not_published' ? (operator.id==='kirovohrad'?'Графік на завтра поки недоступний':'Графік на завтра ще не опубліковано') :
           data.reason==='not_published' && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id)
             ? 'Оператор ще не опублікував графік на сьогодні' : 'Графік поки недоступний';
         clearUnknown(info);
-        if ((operator.id==='vinnytsia' || (operator.id==='rivne' && data.reason==='not_published')) && data.sourceUrl===operator.links[1]) {
+        if ((operator.id==='vinnytsia' || (['rivne','chernivtsi'].includes(operator.id) && data.reason==='not_published')) &&
+            operator.links.slice(1).includes(data.sourceUrl)) {
           showSource(data.sourceUrl);
           showChecked(data);
         }

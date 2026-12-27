@@ -15,7 +15,6 @@ const lifetime=data=>data.sourceKind==='svitlyachok' ? svitlyachokLifetime : FRE
 export { kyivClock, tomorrowOf, QUEUES };
 const REGION = 'cherkasy';
 const MONITOR_KEY = 'monitor:cherkasy:1.1';
-const MONITOR_INTERVAL_MS = 20 * 60 * 1000;
 const minutesOf = time => {
   return minuteOf(time, {allowEndOfDay: true});
 };
@@ -39,7 +38,7 @@ export function viewSchedule(record, date, at = new Date(), queue = QUEUE, regio
     publishedAtLocal: record.publishedAtLocal ?? null
   };
   if (!Number.isFinite(checkedMs) || ageMs < -60_000 || ageMs > lifetime(record) ||
-      (['svitlyachok','vinnytsia_copy'].includes(record.sourceKind) && ageMs===lifetime(record))) {
+      (['svitlyachok','vinnytsia_copy','gpv','bude'].includes(record.sourceKind) && ageMs===lifetime(record))) {
     return {...base, reason: 'stale'};
   }
   if (record.kind !== 'schedule') {
@@ -77,21 +76,13 @@ export async function syncSchedules(env,options={}) {
   return (await syncOperators(env,{...options,operators:liveOperators.filter(o=>o.id===REGION)})).cherkasy;
 }
 
-// Persist only a sparse heartbeat, to stay within Cloudflare KV Free write limits.
-async function recordMonitor(env, at, report) {
+// Only a failed receipt write needs an independent error marker.
+async function recordSyncFailure(env,at) {
   if (!env?.SCHEDULES) return;
   try {
-    const previous = await env.SCHEDULES.get(MONITOR_KEY, 'json');
-    const ageMs = at.getTime() - Date.parse(previous?.checkedAt);
-    const changed = previous?.status !== report.status ||
-      previous?.reason !== (report.reason ?? null);
-    if (changed || !Number.isFinite(ageMs) || ageMs >= MONITOR_INTERVAL_MS) {
-      await env.SCHEDULES.put(MONITOR_KEY, JSON.stringify({
-        checkedAt: at.toISOString(), status: report.status,
-        reason: report.reason ?? null,
-        outcomes: report.outcomes ?? null
-      }), {expirationTtl: 604800});
-    }
+    await env.SCHEDULES.put(MONITOR_KEY,JSON.stringify({
+      checkedAt:at.toISOString(),status:'error',reason:'sync_failed',outcomes:null
+    }),{expirationTtl:604800});
   } catch (error) {
     console.error('LightFlow monitor storage failed:', String(error));
   }
@@ -151,9 +142,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
         }, 503);
         try {
           const [monitor,checks]=await Promise.all([MONITOR_KEY,CHECKS].map(key=>env.SCHEDULES.get(key,'json')));
+          const sync=checks?.sync && (!monitor || checks.sync.checkedAt>=monitor.checkedAt)?checks.sync:monitor;
           return jsonResponse({
             service: 'lightflow', status: 'configured', serverTime: at.toISOString(),
-            sync: monitor ?? {status: 'not_seen'}, ...operatorHealth(operators,checks,at)
+            sync: sync ?? {status: 'not_seen'}, ...operatorHealth(operators,checks,at)
           });
         } catch (error) {
           console.error('LightFlow health KV read failed:', String(error));
@@ -238,6 +230,7 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
           const backup=views.find(v=>v.sourceKind==='vinnytsia_copy' ||
             (v.sourceKind==='yasno' && v.reason==='suspended') ||
             (operator.id==='rivne' && v.reason==='not_published' && v.sourceKind==='outage_data_ua') ||
+            (operator.id==='chernivtsi' && v.reason==='not_published' && v.sourceKind==='gpv') ||
             (v.kind==='schedule' && ['yasno','outage_data_ua','svitlyachok','gpv','bude'].includes(v.sourceKind)));
           const showTime=backup && (operator.backupSources || operator.id==='rivne' || ['svitlyachok','vinnytsia_copy'].includes(backup.sourceKind));
           const sharedSource=summaries.length===operator.queues.length &&
@@ -268,15 +261,10 @@ export function createWorker({now = () => new Date(), fetcher = fetch, operators
       const at=now();
       ctx.waitUntil((async()=>{
         try {
-          const results=await syncOperators(env,{at,now,fetcher,operators});
-          const outcomes=results.cherkasy;
-          if (!outcomes) return;
-          const failed=outcomes.every(item=>item.outcome==='source_error' || item.outcome==='retained_previous_until_stale');
-          await recordMonitor(env,at,{status:failed?'error':'ok',
-            reason:failed?(outcomes[0].reason??'source_unavailable'):null,outcomes});
+          await syncOperators(env,{at,now,fetcher,operators});
         } catch(error) {
           console.error('LightFlow cron sync failed:',String(error));
-          await recordMonitor(env,at,{status:'error',reason:'sync_failed'});
+          await recordSyncFailure(env,at);
         }
       })());
     }

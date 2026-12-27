@@ -1,9 +1,11 @@
 import { clockOf } from './periods.mjs';
 import { readText } from './source-text.mjs';
-import { kyivClock } from './kyiv-clock.mjs';
+import { kyivClock, FRESH_FOR_MS } from './kyiv-clock.mjs';
+import { gpv, parseIntervals } from './schedule-copies.mjs';
 
 export const chernivtsiSource='https://oblenergo.cv.ua/shutdowns/';
 export const chernivtsiBackup='https://github.com/ABovsh/svitlyachok-data/blob/main/data/chernivtsi.json';
+export const chernivtsiGpv='https://gpv-ua.com/chernivetska-oblast';
 export const svitlyachokLifetime=70*60*1000;
 const mirror='https://raw.githubusercontent.com/ABovsh/svitlyachok-data/main/data/chernivtsi.json';
 export const chernivtsiGroups=Array.from({length:12},(_,i)=>String(i+1));
@@ -39,11 +41,45 @@ async function backup({at=new Date(),dates,fetcher}) {
   });
 }
 
+async function gpvBackup({dates,fetcher,at=new Date(),now=()=>at}) {
+  const html=await readText(await fetcher(chernivtsiGpv),1024*1024);
+  const checked=now();
+  const copy=gpv(html,checked,'chernivtsi','Чернівціобленерго',chernivtsiGroups);
+  if (copy.failed || checked-copy.time>=FRESH_FOR_MS || copy.queues.size!==12 ||
+      kyivClock(new Date(copy.time)).date!==dates[0] || !dates.every(d=>copy.dates.includes(d)))
+    throw Error('Unverified Chernivtsi GPV copy');
+  const checkedAt=new Date(copy.time).toISOString();
+  return dates.flatMap(date=>{
+    const index=copy.dates.indexOf(date);
+    return chernivtsiGroups.map(queue=>{
+      const day=copy.queues.get(queue)[index];
+      const source={operator:'chernivtsi',queue,date,sourceUrl:chernivtsiGpv,sourceKind:'gpv',checkedAt};
+      // An unknown day has no published table. An explicitly published
+      // empty schedule is different and must carry both publication clocks.
+      if (day.status==='unknown' && day.publishedAt===null && day.changedAt===null &&
+          day.minutesOff===0 && Array.isArray(day.intervals) && !day.intervals.length &&
+          Array.isArray(day.events) && !day.events.length)
+        return {...source,kind:'unknown',reason:'not_published'};
+      if (!(Date.parse(day.publishedAt)<=copy.time && Date.parse(day.changedAt)<=copy.time))
+        throw Error('Undated Chernivtsi group');
+      return {...source,kind:'schedule',...parseIntervals(day,true,'possible')};
+    });
+  });
+}
+
 export async function collectChernivtsi(options) {
-  try { return await official(options); }
-  catch (error) {
-    try { return await backup(options); }
-    catch { throw error; }
+  let failure;
+  try {
+    const rows=await official(options);
+    if (rows.length) return rows;
+  } catch (error) { failure=error; }
+  try { return await backup(options); }
+  catch {
+    try { return await gpvBackup(options); }
+    catch {
+      if (failure) throw failure;
+      return [];
+    }
   }
 }
 

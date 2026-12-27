@@ -114,7 +114,7 @@ function gpvRows(copy,date) {
       return {...source,kind:'unknown',reason:'not_published'};
     if (!(Date.parse(day.publishedAt)<=copy.time && Date.parse(day.changedAt)<=copy.time))
       throw Error('Undated Poltava row');
-    return {...source,kind:'schedule',...parseIntervals(day,true,true)};
+    return {...source,kind:'schedule',...parseIntervals(day,true,'switching')};
   });
 }
 

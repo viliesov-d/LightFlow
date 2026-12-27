@@ -651,6 +651,11 @@ export const pickerScript = String.raw`
   function missingCopyMessage() {
     return 'У копіях ще немає графіка на '+(tomorrow?'завтра':'сьогодні');
   }
+  function bukovynaPending(data) {
+    const day=tomorrow?'завтра':'сьогодні';
+    return data.sourceUrl===operator.links[2]?'У ГПВ-UA ще немає графіка на '+day:
+      'Графік на '+day+' ще не опубліковано';
+  }
   function showOverview(data) {
     const rows = el('queue-rows');
     rows.replaceChildren();
@@ -665,6 +670,7 @@ export const pickerScript = String.raw`
       const status=all('suspended') && operator.id==='dtek-kyiv' ? 'За даними YASNO, графік призупинено через екстрені відключення'
         : all('suspended') ? 'Дію графіка призупинено'
         : all('source_unavailable') ? 'Не вдалося оновити графік. Спробуйте пізніше.'
+        : operator.id==='chernivtsi' && all('not_published') ? bukovynaPending(data)
         : operator.copySources && all('not_published') ? missingCopyMessage()
         : tomorrow && all('not_published') ? 'Графік на завтра ще не опубліковано'
         : all('not_published') && ['volyn','zakarpattia','prykarpattia','rivne'].includes(operator.id) ? 'Оператор ще не опублікував графік на сьогодні'
