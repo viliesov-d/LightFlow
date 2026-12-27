@@ -25,18 +25,25 @@ class PhoneTest {
         val prefs=ui.activity.prefs
         val original=prefs.all
         try {
-            val town = ui.onNodeWithContentDescription("Місто чи село")
-            town.performTextClearance()
-            ui.onNodeWithText("Знайти підчергу").performClick()
-            town.performTextInput("Че")
-            ui.onNodeWithText("Черкаси").assertDoesNotExist()
-            town.performTextInput("р")
+            if(ui.onAllNodesWithText("Де ви живете?").fetchSemanticsNodes().isEmpty()) {
+                val stored=ui.activity.prefs.getString("town",null)
+                val file=org.json.JSONArray(ui.activity.assets.open("towns.json").bufferedReader().use { it.readText() })
+                val found=(0 until file.length()).map { file.getJSONArray(it) }.first { it.getString(0)==stored }
+                ui.onNodeWithText(found.getString(1)).performClick()
+            }
+            val town=ui.onNodeWithContentDescription("Місто чи село")
+            ui.onNodeWithText("Усі області").performClick()
+            ui.onNode(hasScrollToKeyAction()).performScrollToKey("UA71")
+            ui.onNodeWithText("Черкаська область").performClick()
+            town.performTextInput("Черкас")
             waitForText("Черкаси")
             ui.onNodeWithText("Черкаси").performClick()
+            ui.onNodeWithText("Знайти підчергу").performClick()
             ui.onNodeWithContentDescription("Вулиця").performTextInput("Шевченка")
+            waitForText("бул. Шевченка")
             ui.onNodeWithText("бул. Шевченка").performClick()
             ui.onNodeWithContentDescription("Будинок").performTextInput("112/2")
-            ui.onNodeWithText("Графік").performClick()
+            ui.onNodeWithText("Графік · 4.1").performClick()
             ui.waitForIdle()
             assertEquals("4.1",ui.activity.selected)
             ui.activityRule.scenario.recreate()
@@ -45,21 +52,15 @@ class PhoneTest {
             assertEquals("4.1",ui.activity.selected)
             ui.onNodeWithText("Завтра").performClick().assertIsSelected()
             ui.onNodeWithText("Сьогодні").performClick().assertIsSelected()
-            town.performTextReplacement("Леськи")
-            ui.onAllNodesWithText("Леськи").onLast().performClick()
-            ui.onNodeWithContentDescription("Підчерга").performClick()
-            ui.onNodeWithText("1.1").assertDoesNotExist()
-            ui.onAllNodesWithText("2.1").onLast().assertExists()
-            ui.onAllNodesWithText("5.1").onLast().performClick()
+            ui.onNodeWithText("Черкаси").performClick()
+            town.performTextInput("Чернівц")
+            waitForText("Чернівці")
+            ui.onAllNodesWithText("Чернівці").onFirst().performClick()
+            ui.onNodeWithContentDescription("Група").performClick()
+            ui.onAllNodesWithText("12").onLast().performScrollTo().performClick()
             ui.waitForIdle()
-            assertEquals("5.1",ui.activity.selected)
-            town.performTextClearance()
-            for (q in queues) {
-                ui.onNodeWithContentDescription("Підчерга").performClick()
-                ui.onAllNodesWithText(q).onLast().performScrollTo().performClick()
-                ui.waitForIdle()
-                assertEquals(q,ui.activity.selected)
-            }
+            assertEquals("12",ui.activity.selected)
+            assertEquals("chernivtsi",prefs.getString("operator",null))
         } finally {
             val edit=prefs.edit().clear()
             original.forEach { (key,value) ->
@@ -80,12 +81,12 @@ class PhoneTest {
         assertEquals(1,widgets.size)
         assertEquals(LightWidget::class.java.name,widgets.single().provider.className)
         val now = ZonedDateTime.of(2026,12,19,16,30,0,0,kyiv)
-        val day = Day(listOf(Period("00:00","18:00",false),Period("18:00","22:00",true),
-            Period("22:00","24:00",false)),now.toInstant(),"")
+        val day = Day(listOf(Period("00:00","18:00",State.ON),Period("18:00","22:00",State.OFF),
+            Period("22:00","24:00",State.ON)),now.toInstant(),"")
         val data=Schedule(now.toLocalDate(),"1.1",day,null)
         ui.runOnIdle {
             val widget = widgetViews(context,data,now).apply(context,FrameLayout(context)) as ImageView
-            assertEquals("Є світло, Відключення, 18:00–22:00",widget.contentDescription)
+            assertEquals("Світло за графіком, Відключення, 18:00–22:00",widget.contentDescription)
             val art = (widget.drawable as BitmapDrawable).bitmap
             assertEquals(0,art.getPixel(0,0))
             assertEquals(320*art.height,132*art.width)
@@ -94,7 +95,7 @@ class PhoneTest {
             }
             val later=now.plusHours(2)
             val off = widgetFace(data.copy(today=day.copy(checked=later.toInstant())),later)
-            assertEquals("Немає світла, Буде світло, 22:00–24:00",off.second)
+            assertEquals("Планове відключення, Буде світло, 22:00–24:00",off.second)
             assertEquals("Немає графіка, Далі невідомо",widgetFace(data,later).second)
             assertTrue(widget.performClick())
         }

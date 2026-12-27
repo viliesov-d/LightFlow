@@ -7,18 +7,20 @@ import java.time.ZonedDateTime
 
 class WidgetRefreshTest {
     private val now = ZonedDateTime.of(2026, 12, 19, 21, 54, 0, 0, kyiv)
-    private val day = Day(listOf(Period("00:00","22:00",false), Period("22:00","24:00",true)), now.toInstant(), "")
+    private val day = Day(listOf(Period("00:00","22:00",State.ON), Period("22:00","24:00",State.OFF)), now.toInstant(), "")
     private val schedule = Schedule(now.toLocalDate(), "1.1", day, null)
     private val failed = schedule.copy(today = null, todayError = SocketTimeoutException())
     private val display = checkNotNull(schedule.widgetDisplay(now))
 
     @Test fun keepValidImageOnlyForRedrawAndNetworkFailures() {
         val later = now.plusMinutes(5).toInstant().toEpochMilli()
-        assertTrue(display.canKeep("1.1", later, failed))
-        assertTrue(display.canKeep("1.1", later, null))
-        assertFalse(display.canKeep("1.1", later, schedule))
-        assertFalse(display.canKeep("1.1", later, schedule.copy(today = null)))
-        assertFalse(display.canKeep("1.1", later, failed.copy(todayError = IllegalArgumentException())))
+        assertTrue(display.canKeep(schedule.identity, later, failed))
+        assertTrue(display.canKeep(schedule.identity, later, null))
+        assertFalse(display.canKeep(schedule.identity, later, schedule))
+        assertFalse(display.canKeep(schedule.identity, later, schedule.copy(today = null)))
+        assertFalse(display.canKeep(schedule.identity, later, failed.copy(todayError = IllegalArgumentException())))
+        assertFalse(display.canKeep(schedule.copy(operator="poltava").identity,later,failed))
+        assertFalse(display.canKeep(schedule.copy(preferred="other").identity,later,failed))
         assertFalse(display.canKeep("2.1", later, failed))
         assertFalse(display.canKeep("2.1", later, null))
     }
@@ -26,8 +28,8 @@ class WidgetRefreshTest {
     @Test fun doNotKeepPastIntervalOrAfterClockRollback() {
         val boundary = now.plusMinutes(6).toInstant().toEpochMilli()
         assertEquals(boundary, display.expiresAt)
-        assertFalse(display.canKeep("1.1", boundary, failed))
-        assertFalse(display.canKeep("1.1", display.shownAt - 1, null))
+        assertFalse(display.canKeep(schedule.identity, boundary, failed))
+        assertFalse(display.canKeep(schedule.identity, display.shownAt - 1, null))
         assertNull(schedule.widgetDisplay(now.plusDays(1)))
     }
 
@@ -37,8 +39,8 @@ class WidgetRefreshTest {
         val first = checkNotNull(recent.widgetDisplay(now))
         val second = checkNotNull(recent.widgetDisplay(now.plusMinutes(1)))
         assertEquals(first.expiresAt, second.expiresAt)
-        assertTrue(second.canKeep("1.1", second.expiresAt - 1, failed))
-        assertFalse(second.canKeep("1.1", second.expiresAt, failed))
+        assertTrue(second.canKeep(schedule.identity, second.expiresAt - 1, failed))
+        assertFalse(second.canKeep(schedule.identity, second.expiresAt, failed))
         assertNull(recent.widgetDisplay(now.plusMinutes(3)))
     }
 

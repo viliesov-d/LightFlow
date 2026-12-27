@@ -65,8 +65,9 @@ private fun Modifier.drawTab(active: Boolean) = if (!active) this else this.draw
 }
 
 @Composable
-fun Dial(day: Day, queue: String, now: ZonedDateTime, future: Boolean, modifier: Modifier = Modifier) {
+fun Dial(day: Day, queue: String, now: ZonedDateTime, future: Boolean, modifier: Modifier = Modifier,group:String="Підчерга") {
     val off = !future && day.current(now).off
+    val uncertain=!future && day.current(now).state !in listOf(State.ON,State.OFF)
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
@@ -81,7 +82,13 @@ fun Dial(day: Day, queue: String, now: ZonedDateTime, future: Boolean, modifier:
             paint.style=Paint.Style.STROKE
             paint.strokeWidth=29f
             day.periods.forEach {
-                paint.color = if(it.off) 0xFF73747C.toInt() else yellow.toArgb()
+                paint.color = when(it.state) {
+                    State.ON -> yellow.toArgb()
+                    State.OFF -> 0xFF73747C.toInt()
+                    State.SWITCH -> 0xFF80C8FF.toInt()
+                    State.POSSIBLE -> 0xFFC797FF.toInt()
+                    State.UNKNOWN -> 0xFF434349.toInt()
+                }
                 canvas.drawArc(ring,it.from/4f-90f,(it.to-it.from)/4f,false,paint)
             }
             paint.color=android.graphics.Color.BLACK
@@ -111,12 +118,12 @@ fun Dial(day: Day, queue: String, now: ZonedDateTime, future: Boolean, modifier:
             canvas.restore()
         }
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            Glyph(if(future) R.drawable.ic_calendar else if(off) R.drawable.ic_unlit else R.drawable.ic_bulb,
+            Glyph(if(future || uncertain || day.trust=="stale") R.drawable.ic_calendar else if(off) R.drawable.ic_unlit else R.drawable.ic_bulb,
                 (face*.089f).toInt(),if(off) Color(0xFFCBCCD1) else yellow)
             val size=(face*.167f).coerceAtMost(84f)
             Text(if(future) queue else now.format(clock),fontSize=size.sp,letterSpacing=(-size*.065f).sp,
                 fontWeight=medium,lineHeight=(size*1.12f).sp,maxLines=1)
-            Text(if(future) "Підчерга" else "Підчерга $queue", color=dim,fontSize=16.sp,
+            Text(if(future) group else "$group $queue", color=dim,fontSize=16.sp,
                 modifier=Modifier.padding(top=4.dp))
         }
     }
@@ -130,8 +137,8 @@ private fun ChangeRow(next: Change?, verifiedTomorrow: Boolean) {
         if (next == null) {
             Text(if(verifiedTomorrow) "До кінця завтрашнього дня без змін" else "До кінця дня без змін",color=dim)
         } else {
-            Column {
-                Text(if(next.period.off) "Відключення" else "Увімкнення",
+            Column(Modifier.weight(1f)) {
+                Text(if(next.period.state==State.ON)"Увімкнення" else next.period.state.label,
                     fontWeight=medium,fontSize=if(small) 17.sp else 19.sp)
                 val start = next.period.start
                 Text((if(next.tomorrow) "Завтра" else "Сьогодні") +
@@ -152,18 +159,31 @@ private fun ChangeRow(next: Change?, verifiedTomorrow: Boolean) {
 
 @Composable
 fun Intervals(day: Day, tomorrow: Day?, now: ZonedDateTime, future: Boolean) {
-    val current = if(future) null else day.current(now)
+    val current = if(future || day.trust=="stale") null else day.current(now)
     if(current != null) ChangeRow(change(current,day,tomorrow,now),tomorrow != null)
     day.periods.forEachIndexed { i, period ->
         val active=period==current
         if(i>0 || !future) HorizontalDivider(color=edge)
         Row(Modifier.fillMaxWidth().heightIn(min=54.dp).semantics(mergeDescendants=true) {
-            stateDescription=(if(period.off) "Відключення" else "Електропостачання") + if(active) ", зараз" else ""
+            stateDescription=period.state.label + if(active) ", зараз" else ""
         },verticalAlignment=Alignment.CenterVertically) {
-            Glyph(if(period.off) R.drawable.ic_unlit else R.drawable.ic_lit,18,if(period.off) dim else yellow)
-            Spacer(Modifier.width(16.dp))
-            Text(period.start+" – "+period.end,fontSize=17.sp,fontWeight=medium)
-            Spacer(Modifier.weight(1f))
+            val color=when(period.state) {
+                State.ON->yellow
+                State.OFF->dim
+                State.SWITCH->Color(0xFF80C8FF)
+                State.POSSIBLE->Color(0xFFC797FF)
+                State.UNKNOWN->dim
+            }
+            Glyph(when(period.state) {
+                State.ON->R.drawable.ic_lit
+                State.OFF->R.drawable.ic_unlit
+                else->R.drawable.ic_calendar
+            },18,color)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(vertical=7.dp)) {
+                Text(period.start+" – "+period.end,fontSize=17.sp,fontWeight=medium)
+                Text(period.state.label,fontSize=13.sp,color=color,lineHeight=18.sp)
+            }
             if(active) Box(Modifier.padding(end=8.dp).size(6.dp).background(if(period.off) ink else yellow,CircleShape))
             Text(duration(period.to-period.from),color=if(active)ink else dim,fontSize=14.sp)
         }

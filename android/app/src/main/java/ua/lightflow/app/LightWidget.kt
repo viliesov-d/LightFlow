@@ -17,22 +17,32 @@ import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 val Context.prefs get() = getSharedPreferences("lightflow", Context.MODE_PRIVATE)
-val Context.selected get() = prefs.getString("queue", "1.1").orEmpty()
+val Context.selected get() = prefs.getString("queue","").orEmpty()
+val Context.sourcePreference get() = prefs.getString("preferred","").orEmpty()
+private val Context.networkId get()=prefs.getString("operator","cherkasy").orEmpty()
+val Context.widgetSelection get()=listOf(networkId,selected,sourcePreference).joinToString("|")
 
 // Match the 320 x 132 transparent Scriptable lock screen artwork.
-fun widgetFace(schedule: Schedule?, now: ZonedDateTime): Pair<Bitmap, String> {
+fun widgetFace(schedule: Schedule?, now: ZonedDateTime, selected:Boolean=false): Pair<Bitmap, String> {
     val today = schedule?.takeIf { it.date == now.toLocalDate() }?.today?.takeIf { it.fresh(now.toInstant()) }
     val tomorrow = schedule?.tomorrow?.takeIf { it.fresh(now.toInstant()) }
     val current = today?.current(now)
     val next = if (current != null) change(current, today, tomorrow, now) else null
-    val status = when(current?.off) {
-        null -> "Немає графіка"
-        true -> "Немає світла"
-        false -> "Є світло"
+    val status=when(current?.state) {
+        null -> when {
+            schedule==null -> if(selected)"Очікуємо графік" else "Виберіть підчергу"
+            (schedule.days.firstOrNull()?.choices?.size?:0)>1 -> "Виберіть джерело"
+            schedule.days.firstOrNull()?.reason=="suspended" -> "Графік призупинено"
+            else -> "Немає графіка"
+        }
+        State.ON -> "Світло за графіком"
+        State.OFF -> "Планове відключення"
+        else -> current.state.label
     }
     val label = when {
         next == null -> if (current != null && tomorrow != null) "Змін не заплановано" else "Далі невідомо"
-        next.tomorrow -> if (next.period.off) "Завтра: відключення" else "Завтра: світло"
+        next.tomorrow -> "Завтра · "+next.period.state.label
+        next.period.state!=State.ON && !next.period.off -> next.period.state.label
         next.period.off -> "Відключення"
         else -> "Буде світло"
     }
@@ -74,10 +84,11 @@ fun widgetFace(schedule: Schedule?, now: ZonedDateTime): Pair<Bitmap, String> {
         paint.textSize *= minOf(1f,228f/paint.measureText(text))
         canvas.drawText(text,87f,baseline,paint)
     }
-    line(status,39f,30f,true)
+    val title=if(today!=null && today.trust!="official") "Копія · $status" else status
+    line(title,39f,30f,true)
     line(label,76f,if (label.length > 18) 19f else 23f,false)
     if (next != null) line(next.period.range,113f,29f,true)
-    return bitmap to listOfNotNull(status,label,next?.period?.range).joinToString(", ")
+    return bitmap to listOfNotNull(title,label,next?.period?.range).joinToString(", ")
 }
 
 private const val PERIODIC = "lightflow-refresh"
@@ -90,7 +101,7 @@ private fun Context.alarmIntent() = PendingIntent.getBroadcast(this,1,
     Intent(this,LightWidget::class.java).setAction(BOUNDARY),PendingIntent.FLAG_IMMUTABLE)
 
 fun widgetViews(context: Context, schedule: Schedule?, now: ZonedDateTime): RemoteViews {
-    val (image,description) = widgetFace(schedule,now)
+    val (image,description) = widgetFace(schedule,now,context.selected.isNotEmpty())
     return RemoteViews(context.packageName,R.layout.rectangular).apply {
         setImageViewBitmap(R.id.face,image)
         setContentDescription(R.id.face,description)
@@ -116,7 +127,7 @@ internal fun Schedule.widgetDisplay(now: ZonedDateTime): WidgetDisplay? {
     if (tomorrow != null && tomorrow.fresh(now.toInstant()) && change(current, day, null, now) == null) {
         until = minOf(until, tomorrow.expiresAt)
     }
-    return WidgetDisplay(queue, now.toInstant().toEpochMilli(), until.toEpochMilli())
+    return WidgetDisplay(identity, now.toInstant().toEpochMilli(), until.toEpochMilli())
 }
 
 private val Context.displayPrefs get() = getSharedPreferences("widget_display", Context.MODE_PRIVATE)
@@ -124,11 +135,11 @@ private val Context.displayPrefs get() = getSharedPreferences("widget_display", 
 @Synchronized
 fun Context.updateWidget(schedule: Schedule?) {
     val ids = widgetIds()
-    val queue = selected
-    if (ids.isEmpty() || schedule != null && schedule.queue != queue) return
+    val queue = widgetSelection
+    if (ids.isEmpty() || schedule != null && schedule.identity != queue) return
     val now = ZonedDateTime.now(kyiv)
     val prefs = displayPrefs
-    val previous = WidgetDisplay(prefs.getString("queue", "").orEmpty(),
+    val previous = WidgetDisplay(prefs.getString("selection", "").orEmpty(),
         prefs.getLong("shownAt", 0), prefs.getLong("until", 0))
     val alarms = getSystemService(AlarmManager::class.java)
     if (previous.canKeep(queue, now.toInstant().toEpochMilli(), schedule)) {
@@ -141,7 +152,7 @@ fun Context.updateWidget(schedule: Schedule?) {
         prefs.edit().clear().apply()
         alarms.cancel(alarmIntent())
     } else {
-        prefs.edit().putString("queue", queue).putLong("shownAt", display.shownAt)
+        prefs.edit().putString("selection", queue).putLong("shownAt", display.shownAt)
             .putLong("until", display.expiresAt).apply()
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, display.expiresAt, alarmIntent())
     }
@@ -152,13 +163,15 @@ private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType
 class RefreshWorker(context: Context, params: WorkerParameters): CoroutineWorker(context,params) {
     override suspend fun doWork(): Result {
         val queue = applicationContext.selected
-        if (queue !in queues || applicationContext.widgetIds().isEmpty()) return Result.success()
+        val operator=applicationContext.networkId
+        if (queue.isEmpty() || operator.isEmpty() || applicationContext.prefs.getString("town",null)==null ||
+            applicationContext.widgetIds().isEmpty()) return Result.success()
         val connection = if (Build.VERSION.SDK_INT >= 28) network else null
-        val schedule = download(queue, ZonedDateTime.now(kyiv).toLocalDate(), connection)
+        val schedule = download(operator,queue,ZonedDateTime.now(kyiv).toLocalDate(),applicationContext.sourcePreference,connection)
         applicationContext.updateWidget(schedule)
         val outcome = schedule.today?.checked ?: schedule.todayError?.javaClass?.simpleName ?: "unconfirmed"
         Log.i("LightFlowWidget", "Refresh: $outcome, jobNetwork=${connection != null}, attempt=$runAttemptCount")
-        return if (schedule.today == null && runAttemptCount < 2) Result.retry() else Result.success()
+        return if (schedule.todayError is IOException && runAttemptCount < 2) Result.retry() else Result.success()
     }
 }
 

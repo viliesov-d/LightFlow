@@ -6,29 +6,22 @@ plugins {
 
 val source = rootProject.file("../src")
 val directory = layout.buildDirectory.dir("generated/directory")
-val packDirectory by tasks.registering {
-    val towns = source.resolve("settlements.mjs")
-    val addresses = source.resolve("address-directory.json")
-    inputs.files(towns, addresses)
+val packDirectory by tasks.registering(Exec::class) {
+    val script = rootProject.file("../scripts/android-directory.mjs")
+    inputs.files(script, source, rootProject.file("../web-data"))
     outputs.dir(directory)
-    doLast {
-        val target = directory.get().asFile.apply { mkdirs() }
-        val json = towns.readText().substringAfter("export const settlements = ").trim().removeSuffix(";")
-        require(json.startsWith("[") && json.endsWith("]"))
-        target.resolve("towns.json").writeText(json)
-        addresses.copyTo(target.resolve(addresses.name), overwrite = true)
-    }
+    commandLine("node", script.absolutePath, directory.get().asFile.absolutePath)
 }
 
 android {
     namespace = "ua.lightflow.app"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "ua.lightflow.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        targetSdk = 36
+        versionCode = 3
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

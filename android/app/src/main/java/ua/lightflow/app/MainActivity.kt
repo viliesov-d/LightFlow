@@ -1,8 +1,6 @@
 package ua.lightflow.app
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -50,10 +48,12 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(date) {
                         dir=withContext(Dispatchers.IO) {
                             fun read(path:String)=assets.open(path).bufferedReader().use { it.readText() }
-                            Directory(read("towns.json"),read("address-directory.json"),date)
+                            Directory(read("towns.json"),read("networks.json"),date)
                         }
                     }
-                    dir?.let { Home(it,now,resumed) }
+                    dir?.let { Home(it,now,resumed) } ?: Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                        CircularProgressIndicator(color=yellow)
+                    }
                 }
             }
         }
@@ -61,11 +61,26 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun Context.restore(dir:Directory):Choice {
-    val town=dir.places.firstOrNull { it.id==prefs.getString("town","") }
-    val manual=prefs.getBoolean("manual",false) && dir.local(town)!=null
-    val available=if(manual)queues else dir.local(town) ?: queues
-    val queue=selected.takeIf { it in available } ?: if(town==null)"1.1" else ""
-    return Choice(town,queue,manual,prefs.getString("street","").orEmpty(),prefs.getString("house","").orEmpty())
+    val id=prefs.getString("town","")
+    val town=dir.places.firstOrNull { it.id==id } ?: return Choice(null,"")
+    val operator=prefs.getString("operator","cherkasy").orEmpty()
+    val op=dir.providers[operator]?.takeIf { operator in town.networks } ?:return Choice(null,"")
+    val manual=prefs.getBoolean("manual",false)
+    val options=if(manual)op.queues else op.local(town)?:op.queues
+    if(prefs.getString("mapping",op.mapping)!=op.mapping || selected !in options)
+        return Choice(town,op.auto(town),operator=operator)
+    return Choice(town,selected,manual,prefs.getString("street","").orEmpty(),
+        prefs.getString("house","").orEmpty(),operator,sourcePreference)
+}
+
+private fun Context.persist(choice:Choice,dir:Directory) {
+    val previous=widgetSelection
+    prefs.edit().putString("town",choice.town?.id).putString("queue",choice.queue)
+        .putString("operator",choice.operator).putString("preferred",choice.preferred)
+        .putString("mapping",dir.providers[choice.operator]?.mapping)
+        .putBoolean("manual",choice.manual).putString("street",choice.street)
+        .putString("house",choice.house).apply()
+    if(previous!=widgetSelection)updateWidget(null)
 }
 
 @Composable
@@ -73,31 +88,33 @@ private fun Home(dir:Directory,now:ZonedDateTime,resumed:Boolean) {
     val context=LocalContext.current
     val focus=LocalFocusManager.current
     var choice by remember(dir){ mutableStateOf(context.restore(dir)) }
+    var changing by rememberSaveable { mutableStateOf(false) }
+    val op=dir.providers[choice.operator]
+    val town=choice.town
     val queue=choice.queue
-    fun select(new:Choice) {
-        context.prefs.edit().putString("town",new.town?.id).putString("queue",new.queue)
-            .putBoolean("manual",new.manual).putString("street",new.street).putString("house",new.house).apply()
-        if(new.queue!=queue) context.updateWidget(null)
-        choice=new
-    }
     val today=now.toLocalDate()
-    var future by rememberSaveable { mutableStateOf(false) }
-    val date=if(future) today.plusDays(1) else today
+    var future by rememberSaveable(choice.operator,choice.town?.id){ mutableStateOf(false) }
+    val date=if(future)today.plusDays(1) else today
     var refresh by remember { mutableIntStateOf(0) }
+    var schedule by remember(choice.operator,queue,today){ mutableStateOf<Schedule?>(null) }
+    var overview by remember(choice.operator,queue,today){ mutableStateOf<List<Overview>?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var schedule by remember(queue,today){ mutableStateOf<Schedule?>(null) }
-    var comparison by remember(queue,date){ mutableStateOf<Map<String,String>?>(null) }
-    LaunchedEffect(queue,today,if(queue.isEmpty())date else today,refresh,resumed) {
-        if(!resumed)return@LaunchedEffect
+    fun select(next:Choice) {
+        focus.clearFocus()
+        context.persist(next,dir)
+        choice=next
+    }
+    LaunchedEffect(dir) { context.persist(choice,dir) }
+    LaunchedEffect(choice.operator,queue,today,refresh,resumed,changing) {
+        if(!resumed || op==null || op.external || changing)return@LaunchedEffect
         while(isActive) {
             loading=true
             if(queue.isEmpty()) {
-                comparison = try { overview(date) } catch(e:Exception) {
-                    if(e is CancellationException) throw e
-                    null
-                }
+                overview=try { withContext(Dispatchers.Default){ overview(op,today) } }
+                catch(e:Exception) { if(e is CancellationException)throw e;null }
             } else {
-                val result=download(queue,today)
+                val fetched=download(op.id,queue,today,choice.preferred)
+                val result=if(fetched.days.size==2)fetched.choose(choice.preferred,Instant.now()) else fetched
                 schedule=result
                 context.updateWidget(result)
             }
@@ -105,81 +122,110 @@ private fun Home(dir:Directory,now:ZonedDateTime,resumed:Boolean) {
             delay(120000)
         }
     }
-    val current=schedule?.today?.takeIf { it.fresh(now.toInstant()) }
-    val tomorrow=schedule?.tomorrow?.takeIf { it.fresh(now.toInstant()) }
-    val day=if(future)tomorrow else current
+    val at=now.toInstant()
+    val index=if(future)1 else 0
+    val data=schedule?.days?.getOrNull(index)
+    val day=data?.pick(choice.preferred,at,allowStale=!future)
+    val next=schedule?.days?.getOrNull(1)?.pick(choice.preferred,at)
+    val comparison=overview?.getOrNull(index)?.takeIf { it.expiresAt?.isAfter(at)!=false }
+    val scroll=rememberScrollState()
+    LaunchedEffect(changing,town?.id,queue,choice.operator) { scroll.scrollTo(0) }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),contentAlignment=Alignment.TopCenter) {
-        val wide=maxWidth>=820.dp
+        val wide=maxWidth>=820.dp && day!=null && !changing
         Column(Modifier.widthIn(max=if(wide)1040.dp else 550.dp).fillMaxWidth()
-            .verticalScroll(rememberScrollState()).padding(horizontal=if(maxWidth<371.dp)14.dp else 20.dp)
+            .verticalScroll(scroll).padding(horizontal=if(maxWidth<371.dp)14.dp else 20.dp)
             .padding(top=12.dp,bottom=16.dp)) {
-            Picker(dir,choice,::select)
-            Spacer(Modifier.height(16.dp))
-            val changeDay:(Boolean)->Unit={ focus.clearFocus(); future=it }
-            if(wide && day!=null) {
-                HorizontalDivider(color=edge)
-                Row(Modifier.padding(vertical=32.dp),horizontalArrangement=Arrangement.spacedBy(48.dp),
-                    verticalAlignment=Alignment.CenterVertically) {
-                    Dial(day,queue,now,future,Modifier.weight(1.08f))
-                    Column(Modifier.weight(1f)) {
-                        Days(date,future,changeDay)
-                        Intervals(day,tomorrow,now,future)
-                    }
+            Picker(dir,choice,::select,changing) { changing=it }
+            if(changing || op==null || town==null || op.external)return@Column
+            Spacer(Modifier.height(12.dp))
+            Days(date,future) { focus.clearFocus();future=it }
+            fun prefer(url:String) {
+                select(choice.copy(preferred=url))
+                schedule?.takeIf { it.days.size==2 }?.let {
+                    val result=it.choose(url,at)
+                    schedule=result
+                    context.updateWidget(result)
                 }
-            } else {
-                Days(date,future,changeDay)
-                when {
-                    queue.isEmpty() && comparison!=null -> {
-                        val local=if(choice.manual)null else dir.local(choice.town)
-                        Text(if(local==null)"Підчерги області" else "Відключення",fontSize=21.sp,
-                            fontWeight=medium,modifier=Modifier.padding(top=24.dp,bottom=16.dp))
-                        val suggested=dir.suggestions(choice.town)
-                        (local ?: queues).sortedBy { it !in suggested }.forEach { q ->
-                            HorizontalDivider(color=edge)
-                            Row(Modifier.fillMaxWidth().heightIn(min=54.dp).clickable {
-                                focus.clearFocus()
-                                select(choice.copy(queue=q,street="",house=""))
-                            },verticalAlignment=Alignment.CenterVertically) {
-                                Text(q,Modifier.width(48.dp),fontSize=18.sp,fontWeight=medium,color=if(q in suggested)yellow else ink)
-                                Text(comparison?.get(q).orEmpty(),Modifier.weight(1f),color=Color(0xFFC2C2C7),fontSize=15.sp)
-                                Text("›",color=dim,fontSize=22.sp)
-                            }
+            }
+            when {
+                queue.isEmpty() && comparison!=null -> {
+                    val local=if(choice.manual)null else op.local(town)
+                    val suggested=op.suggestions(town)
+                    Text(if(op.id=="chernivtsi")"Групи оператора" else "Підчерги",fontSize=21.sp,
+                        fontWeight=medium,modifier=Modifier.padding(top=24.dp,bottom=16.dp))
+                    if(suggested.isNotEmpty())Text("За попередніми графіками · "+suggested.joinToString(),
+                        fontSize=13.sp,color=dim)
+                    (local?:op.queues).sortedBy { it !in suggested }.forEach { q->
+                        HorizontalDivider(color=edge)
+                        Row(Modifier.fillMaxWidth().heightIn(min=54.dp).clickable {
+                            select(choice.copy(queue=q,street="",house=""))
+                        }.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(q,Modifier.width(50.dp),fontSize=18.sp,fontWeight=medium,color=if(q in suggested)yellow else ink)
+                            Text(comparison.rows[q].orEmpty(),Modifier.weight(1f),color=Color(0xFFC2C2C7),fontSize=15.sp)
+                            Text("›",color=dim,fontSize=22.sp)
                         }
                     }
-                    day!=null -> {
+                }
+                day!=null -> {
+                    if(day.trust!="official") Text(if(day.trust=="stale")"Застарілий графік · години могли змінитися"
+                        else trustLabel(day.trust)+" · години можуть змінитися",color=yellow,fontSize=14.sp,
+                        modifier=Modifier.padding(top=14.dp))
+                    if(wide) {
+                        Row(Modifier.padding(vertical=24.dp),horizontalArrangement=Arrangement.spacedBy(42.dp),
+                            verticalAlignment=Alignment.CenterVertically) {
+                            Dial(day,queue,now,future,Modifier.weight(1f),op.groupLabel)
+                            Column(Modifier.weight(1f)) { Intervals(day,next,now,future) }
+                        }
+                    } else {
                         Spacer(Modifier.height(16.dp))
-                        Dial(day,queue,now,future,Modifier.align(Alignment.CenterHorizontally).widthIn(max=386.dp).fillMaxWidth())
+                        Dial(day,queue,now,future,Modifier.align(Alignment.CenterHorizontally).widthIn(max=386.dp).fillMaxWidth(),op.groupLabel)
                         Spacer(Modifier.height(12.dp))
-                        Intervals(day,tomorrow,now,future)
+                        Intervals(day,next,now,future)
                     }
-                    else -> Column(Modifier.fillMaxWidth().height(280.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                }
+                else -> {
+                    val message=when {
+                        data!=null && data.choices.count { it.fresh(at) || !future && it.trust=="stale" }>1 -> "Джерела різняться. Оберіть графік"
+                        loading -> "Оновлюємо…"
+                        schedule?.todayError!=null || queue.isEmpty() -> "Не вдалося оновити графік"
+                        data?.choices?.isNotEmpty()==true -> "Графік уточнюється"
+                        else -> reasonLabel(data?.reason.orEmpty())
+                    }
+                    Column(Modifier.fillMaxWidth().heightIn(min=210.dp),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.Center) {
                         Glyph(R.drawable.ic_calendar,34)
-                        Spacer(Modifier.height(10.dp))
-                        Text(if(loading)"Оновлюємо…" else "Графік поки недоступний",fontSize=20.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Text(message,fontSize=19.sp,fontWeight=medium)
                     }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(20.dp))
             HorizontalDivider(color=edge)
-            Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                val source=day?.source?.ifEmpty { dir.source } ?: dir.source
-                Row(Modifier.heightIn(min=44.dp).clickable {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(source))) }
-                },verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(source.startsWith("https://t.me/"))"Telegram обленерго" else "Черкасиобленерго",
-                        fontSize=13.sp,color=dim)
-                    Glyph(R.drawable.ic_external,15)
+            if(data!=null && data.choices.size>1) data.choices.filter {
+                it.fresh(at) || !future && it.trust=="stale"
+            }.forEach { option->
+                val name=option.refs.joinToString(" і "){it.name}
+                Action((if(option==day)"✓ " else "")+name+" · "+option.checked.atZone(kyiv).format(clock),
+                    if(option==day)yellow else ink) { prefer(option.source) }
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    if(day!=null) day.refs.forEach { ref->
+                        Link(ref.name+" · "+ref.checked.atZone(kyiv).format(clock),ref.url)
+                    } else {
+                        val url=data?.source?.ifBlank { op.source }?:op.source
+                        val host=runCatching { java.net.URI(url).host }.getOrNull()
+                        Link(if(url==op.source)op.name else host?:op.name,url)
+                        data?.checked?.let { Text("Перевірено "+it.atZone(kyiv).format(clock),fontSize=13.sp,color=dim) }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.heightIn(min=44.dp).widthIn(min=44.dp).clickable(enabled=!loading){ refresh++ }
-                    .semantics { contentDescription="Оновити графік" },verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.End) {
-                    if(day!=null) Text("Оновлено "+day.checked.atZone(kyiv).format(clock),
-                        Modifier.padding(end=8.dp),fontSize=13.sp,color=dim)
-                    Glyph(R.drawable.ic_refresh,17)
+                Box(Modifier.size(48.dp).clickable(enabled=!loading){refresh++}
+                    .semantics {contentDescription="Оновити графік"},contentAlignment=Alignment.Center) {
+                    Glyph(R.drawable.ic_refresh,18)
                 }
             }
+            Text("LightFlow — незалежний сервіс. Графік не підтверджує фактичну наявність світла.",
+                color=dim,fontSize=12.sp,lineHeight=17.sp)
         }
     }
 }

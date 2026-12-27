@@ -1,12 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {settlements} from '../src/settlements.mjs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {catalog} from '../web-data/ukraine.mjs';
+import {operators} from '../src/operators.mjs';
 
-test('Android packages the same settlement dataset as the web picker',()=>{
-  const input=readFileSync('src/settlements.mjs','utf8');
-  const serialized=input.split('export const settlements = ')[1].trim().replace(/;$/,'');
-  assert.deepEqual(JSON.parse(serialized),settlements);
+test('Android ships the national catalog, operator boundaries and only public directory fields',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'lf-android-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  execFileSync(process.execPath,['scripts/android-directory.mjs',dir]);
+  const {networks,uncovered}=JSON.parse(readFileSync(join(dir,'networks.json')));
+  const places=JSON.parse(readFileSync(join(dir,'towns.json')));
+  assert.deepEqual(places.map(row=>row[0]),JSON.parse(catalog).places.map(row=>row[0]));
+  assert.deepEqual(networks.filter(n=>!n.external).map(n=>n.id),operators.map(n=>n.id));
+  assert.equal(places.filter(p=>p[4].includes('atomservice')).length,5);
+  assert.ok(places.every(p=>!uncovered.includes(p[0].slice(0,4)) || !p[4].length));
+  assert.deepEqual(places.find(p=>p[2]==='місто' && p[1]==='Київ')?.[4],['dtek-kyiv']);
+  assert.ok(networks.find(n=>n.id==='cherkasy').directory.places);
 });
 
 test('one resizable home widget with a real preview and a private receiver',()=>{
